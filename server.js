@@ -427,7 +427,7 @@ function openShop() {
   const offers = buildShopOffers();
   let html = '<h1>МАГАЗИН</h1>';
   offers.forEach((o, idx) => {
-    html += `<div class="btn" style="border-color:${o.color||'#fff'}; padding:10px; display:block; font-size:14px; text-align:left;" onclick="buyOffer(${idx}, ${o.price}, '${o.kind}', '${o.id}')">
+  html += '<div class="btn" style="border-color:' + (o.color||'#fff') + '; padding:10px; display:block; font-size:14px; text-align:left;" onclick="buyOffer(' + idx + ', ' + o.price + ', \'' + o.kind + '\', \'' + o.id + '\')">' + o.icon + ' ' + o.name + ' - 💰 ' + o.price + '</div>';
       ${o.icon} ${o.name} - 💰 ${o.price}
     </div>`;
   });
