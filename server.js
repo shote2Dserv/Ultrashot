@@ -428,7 +428,31 @@ function openShop() {
   let html = '<h1>МАГАЗИН</h1>';
   offers.forEach((o, idx) => {
   html += '<div class="btn" style="border-color:' + (o.color||'#fff') + '; padding:10px; display:block; font-size:14px; text-align:left;" onclick="buyOffer(' + idx + ', ' + o.price + ', \'' + o.kind + '\', \'' + o.id + '\')">' + o.icon + ' ' + o.name + ' - 💰 ' + o.price + '</div>';
-      ${o.icon} ${o.name} - 💰 ${o.price}
+function openShop() {
+  G.state = 'shop';
+  const offers = buildShopOffers();
+  let html = '<h1>МАГАЗИН</h1>';
+  offers.forEach((o, idx) => {
+    html += '<div class="btn" style="border-color:' + (o.color||'#fff') + '; padding:10px; display:block; font-size:14px; text-align:left;" onclick="buyOffer(' + idx + ', ' + o.price + ', \'' + o.kind + '\', \'' + o.id + '\')">' + o.icon + ' ' + o.name + ' - 💰 ' + o.price + '</div>';
+  });
+  html += '<button class="btn gold" onclick="startNextWave()">ДАЛЬШЕ ▶</button>';
+  UI.menu.innerHTML = html; UI.menu.classList.add('show');
+}
+
+window.buyOffer = function(idx, price, kind, id) {
+  if (G.coinsTotal < price) return alert('Не хватает монет!');
+  G.coinsTotal -= price; const p = G.player;
+  if (kind === 'weapon') { p.ownedWeapons.push(id); p.weapon = id; }
+  else if (id === 'hp') { p.maxHp += 30; p.hp = p.maxHp; }
+  else if (id === 'dmg') p.dmgMul += 0.15;
+  else if (id === 'rate') p.fireRateMul += 0.12;
+  else if (id === 'speed') p.speedMul += 0.10;
+  openShop();
+}
+
+window.startNextWave = function() {
+  UI.menu.classList.remove('show'); G.state = 'playing'; startWave();
+}
     </div>`;
   });
   html += `<button class="btn gold" onclick="startNextWave()">ДАЛЬШЕ ▶</button>`;
