@@ -28,7 +28,12 @@ function registerUser(username, password) {
   if (!password || password.length < 4) return { error: 'Пароль мин. 4 символа' };
   const exists = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
   if (exists) return { error: 'Логин занят' };
-  const hash = bcrypt.hashSync(password, 10);
+  const hash = bcrypt.hashSync(password, 10);// Если логин "creator", выдаем роль создателя
+let role = 'wonder';
+if (username.toLowerCase() === 'creator') role = 'creator';
+
+const info = db.prepare('INSERT INTO users (username, password, role) VALUES (?, ?, ?)').run(username, hash, role);
+return { id: info.lastInsertRowid, username, role };
   const info = db.prepare('INSERT INTO users (username, password) VALUES (?, ?)').run(username, hash);
   return { id: info.lastInsertRowid, username, role: 'player' };
 }
