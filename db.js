@@ -19,7 +19,7 @@ db.exec(`
 function ensureCreator() {
   const exists = db.prepare('SELECT id FROM users WHERE role = ?').get('creator');
   if (!exists) {
-    const hash = bcrypt.hashSync('CREATOR_PASSWORD_1234', 10);
+    const hash = bcrypt.hashSync('CREATOR_PASSWORD_123', 10);
     db.prepare('INSERT INTO users (username, password, role) VALUES (?, ?, ?)').run('creator', hash, 'creator');
     console.log('Создан аккаунт: creator / CREATOR_PASSWORD_123');
   }
