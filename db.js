@@ -109,4 +109,13 @@ function usePromo(userId, code) {
   return { success: true, crystals: promo.crystals };
 }
 
-module.exports = { db, registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo };
+function deletePromo(code) {
+  const promo = db.prepare('SELECT * FROM promocodes WHERE code = ?').get(code);
+  if (!promo) return { error: 'Промокод не найден' };
+  
+  db.prepare('DELETE FROM promocodes WHERE code = ?').run(code);
+  return { success: true };
+}
+
+// Не забудь добавить deletePromo в экспорт:
+module.exports = { db, registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo };
