@@ -8,7 +8,7 @@ const { registerUser, loginUser, getUserById, setUserRole } = require('./db');
 const JWT_SECRET = 'neon_shooter_secret_2024';
 app.use(express.json());
 
-// РАЗРЕШАЕМ CORS ДЛЯ APK И БРАУЗЕРОВ
+// Разрешаем CORS для APK и браузеров
 app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
   res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
@@ -115,14 +115,13 @@ io.on('connection', (socket) => {
     if (!player || player.mutedUntil > Date.now()) return socket.emit('error_msg', 'Ты замьючен');
     if (!text || text.length > 200) return;
 
-    // Обработка команд
     if (text.startsWith('/')) {
       const args = text.slice(1).split(' ');
       const cmd = args[0].toLowerCase();
       const targetName = args[1];
       const value = args[2];
-      
       const target = room.players.find(p => p.user.username.toLowerCase() === (targetName || '').toLowerCase());
+      
       const myRole = socket.user.role;
       const isAdmin = myRole === 'creator' || myRole === 'admin';
       const isMod = isAdmin || myRole === 'moderator';
@@ -155,13 +154,28 @@ io.on('connection', (socket) => {
         io.to(socket.roomId).emit('players_update', getPlayersList(socket.roomId));
         io.to(socket.roomId).emit('chat_message', { name: 'СИСТЕМА', role: 'admin', color: '#ff0000', text: target.user.username + ' теперь ' + value, time: Date.now() });
       }
+      else if (cmd === 'code') {
+        socket.emit('chat_message', { name: 'СИСТЕМА', role: 'admin', color: '#00ffff', text: 'Код комнаты: ' + socket.roomId, time: Date.now() });
+      }
+      else if (cmd === 'createcode') {
+        if (myRole !== 'creator') return socket.emit('error_msg', 'Только Создатель может создавать комнаты через чат');
+        if (rooms[socket.roomId]) {
+          io.to(socket.roomId).emit('kicked');
+          delete rooms[socket.roomId];
+        }
+        const newRoomId = Math.random().toString(36).substring(2, 8).toUpperCase();
+        rooms[newRoomId] = { players: [{ id: socket.id, user: socket.user, mutedUntil: 0 }], messages: [] };
+        socket.join(newRoomId);
+        socket.roomId = newRoomId;
+        socket.emit('room_created', { roomId: newRoomId });
+        io.to(newRoomId).emit('players_update', getPlayersList(newRoomId));
+      }
       else {
-        socket.emit('error_msg', 'Неизвестная команда. Доступно: /kick, /mute, /role');
+        socket.emit('error_msg', 'Неизвестная команда. Доступно: /kick, /mute, /role, /code, /createcode');
       }
       return;
     }
 
-    // Обычное сообщение
     const msg = { name: socket.user.username, role: socket.user.role, color: ROLE_COLORS[socket.user.role], text, time: Date.now() };
     room.messages.push(msg);
     if (room.messages.length > 100) room.messages.shift();
