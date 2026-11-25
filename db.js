@@ -15,6 +15,23 @@ db.exec(`
   );
 `);
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS promocodes (
+    code TEXT PRIMARY KEY,
+    crystals INTEGER NOT NULL,
+    creator_id INTEGER NOT NULL,
+    created_at INTEGER DEFAULT (strftime('%s','now'))
+  );
+`);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS user_promos (
+    user_id INTEGER NOT NULL,
+    code TEXT NOT NULL,
+    PRIMARY KEY (user_id, code)
+  );
+`);
+
 // Автоматически создаём аккаунт Создателя при первом запуске
 function ensureCreator() {
   const exists = db.prepare('SELECT id FROM users WHERE role = ?').get('creator');
@@ -72,4 +89,24 @@ function setUserRole(id, role) {
   return true;
 }
 
-module.exports = { db, registerUser, loginUser, getUserById, setUserRole };
+function createPromo(code, crystals, creatorId) {
+  try {
+    db.prepare('INSERT INTO promocodes (code, crystals, creator_id) VALUES (?, ?, ?)').run(code, crystals, creatorId);
+    return true;
+  } catch { return false; }
+}
+
+function usePromo(userId, code) {
+  const promo = db.prepare('SELECT * FROM promocodes WHERE code = ?').get(code);
+  if (!promo) return { error: 'Промокод не найден' };
+  
+  const used = db.prepare('SELECT * FROM user_promos WHERE user_id = ? AND code = ?').get(userId, code);
+  if (used) return { error: 'Ты уже активировал этот промокод' };
+  
+  db.prepare('INSERT INTO user_promos (user_id, code) VALUES (?, ?)').run(userId, code);
+  db.prepare('UPDATE users SET crystals = crystals + ? WHERE id = ?').run(promo.crystals, userId);
+  
+  return { success: true, crystals: promo.crystals };
+}
+
+module.exports = { db, registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo };
