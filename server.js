@@ -17,7 +17,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// ===== API =====
+// ===== РЕГИСТРАЦИЯ И ВХОД =====
 app.post('/api/register', (req, res) => {
   const { username, password } = req.body;
   const result = registerUser(username, password);
@@ -64,6 +64,43 @@ app.post('/api/buy_upg', (req, res) => {
     db.prepare(`UPDATE users SET crystals = crystals - ?, ${col} = ${col} + 1 WHERE id = ?`).run(cost, decoded.id);
     const user = getUserById(decoded.id);
     res.json(user);
+  } catch { res.status(401).json({ error: 'Ошибка' }); }
+});
+
+// ===== АДМИНСКИЕ API (для консоли в игре) =====
+app.post('/api/admin/crystals', (req, res) => {
+  const { token, target, amount } = req.body;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const admin = getUserById(decoded.id);
+    if (admin.role !== 'creator' && admin.role !== 'admin') return res.status(403).json({ error: 'Нет прав' });
+    
+    const { db } = require('./db');
+    const user = db.prepare('SELECT * FROM users WHERE username = ?').get(target);
+    if (!user) return res.status(404).json({ error: 'Игрок не найден' });
+    
+    db.prepare('UPDATE users SET crystals = crystals + ? WHERE id = ?').run(amount, user.id);
+    res.json({ success: true });
+  } catch { res.status(401).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/admin/role', (req, res) => {
+  const { token, target, role } = req.body;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const admin = getUserById(decoded.id);
+    if (admin.role !== 'creator' && admin.role !== 'admin') return res.status(403).json({ error: 'Нет прав' });
+    
+    const { db } = require('./db');
+    const user = db.prepare('SELECT * FROM users WHERE username = ?').get(target);
+    if (!user) return res.status(404).json({ error: 'Игрок не найден' });
+    
+    const validRoles = ['player', 'helper', 'moderator', 'admin'];
+    if (admin.role === 'creator') validRoles.push('creator');
+    if (!validRoles.includes(role)) return res.status(400).json({ error: 'Неверная роль' });
+    
+    db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, user.id);
+    res.json({ success: true });
   } catch { res.status(401).json({ error: 'Ошибка' }); }
 });
 
