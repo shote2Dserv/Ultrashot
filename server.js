@@ -110,6 +110,35 @@ app.post('/api/admin/role', (req, res) => {
   } catch { res.status(401).json({ error: 'Ошибка' }); }
 });
 
+app.post('/api/admin/createpromo', (req, res) => {
+  const { token, amount } = req.body;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const admin = getUserById(decoded.id);
+    if (admin.role !== 'creator' && admin.role !== 'admin') return res.status(403).json({ error: 'Нет прав' });
+    
+    const code = 'PROMO-' + Math.random().toString(36).substring(2, 6).toUpperCase() + '-' + amount;
+    if (createPromo(code, amount, admin.id)) {
+      res.json({ success: true, code });
+    } else {
+      res.status(500).json({ error: 'Ошибка при создании' });
+    }
+  } catch { res.status(401).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/admin/deletepromo', (req, res) => {
+  const { token, code } = req.body;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const admin = getUserById(decoded.id);
+    if (admin.role !== 'creator' && admin.role !== 'admin') return res.status(403).json({ error: 'Нет прав' });
+    
+    const result = deletePromo(code);
+    if (result.error) return res.status(400).json(result);
+    res.json({ success: true });
+  } catch { res.status(401).json({ error: 'Ошибка' }); }
+});
+
 // ===== SOCKET.IO =====
 const ROLES = { player: 0, helper: 1, moderator: 2, admin: 3, creator: 4 };
 const ROLE_COLORS = { player: '#00ffff', helper: '#00ff88', moderator: '#ffaa00', admin: '#ff0055', creator: '#ff00ff' };
