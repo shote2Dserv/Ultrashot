@@ -8,7 +8,7 @@ const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo
 const JWT_SECRET = 'neon_shooter_secret_2024';
 app.use(express.json());
 
-// CORS для APK
+// CORS
 app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
   res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
@@ -17,7 +17,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// ===== РЕГИСТРАЦИЯ И ВХОД =====
+// ===== API =====
 app.post('/api/register', (req, res) => {
   const { username, password } = req.body;
   const result = registerUser(username, password);
@@ -67,18 +67,27 @@ app.post('/api/buy_upg', (req, res) => {
   } catch { res.status(401).json({ error: 'Ошибка' }); }
 });
 
-// ===== АДМИНСКИЕ API (для консоли в игре) =====
+app.post('/api/activate_promo', (req, res) => {
+  const { token, code } = req.body;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const result = usePromo(decoded.id, code);
+    if (result.error) return res.status(400).json(result);
+    const user = getUserById(decoded.id);
+    res.json({ success: true, crystals: result.crystals, newBalance: user.crystals });
+  } catch { res.status(401).json({ error: 'Ошибка' }); }
+});
+
+// Админские API
 app.post('/api/admin/crystals', (req, res) => {
   const { token, target, amount } = req.body;
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     const admin = getUserById(decoded.id);
     if (admin.role !== 'creator' && admin.role !== 'admin') return res.status(403).json({ error: 'Нет прав' });
-    
     const { db } = require('./db');
     const user = db.prepare('SELECT * FROM users WHERE username = ?').get(target);
     if (!user) return res.status(404).json({ error: 'Игрок не найден' });
-    
     db.prepare('UPDATE users SET crystals = crystals + ? WHERE id = ?').run(amount, user.id);
     res.json({ success: true });
   } catch { res.status(401).json({ error: 'Ошибка' }); }
@@ -90,15 +99,12 @@ app.post('/api/admin/role', (req, res) => {
     const decoded = jwt.verify(token, JWT_SECRET);
     const admin = getUserById(decoded.id);
     if (admin.role !== 'creator' && admin.role !== 'admin') return res.status(403).json({ error: 'Нет прав' });
-    
     const { db } = require('./db');
     const user = db.prepare('SELECT * FROM users WHERE username = ?').get(target);
     if (!user) return res.status(404).json({ error: 'Игрок не найден' });
-    
     const validRoles = ['player', 'helper', 'moderator', 'admin'];
     if (admin.role === 'creator') validRoles.push('creator');
     if (!validRoles.includes(role)) return res.status(400).json({ error: 'Неверная роль' });
-    
     db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, user.id);
     res.json({ success: true });
   } catch { res.status(401).json({ error: 'Ошибка' }); }
@@ -122,7 +128,6 @@ io.use((socket, next) => {
 });
 
 io.on('connection', (socket) => {
-  // СОЗДАТЬ КОМНАТУ
   socket.on('create_room', () => {
     const roomId = Math.random().toString(36).substring(2, 8).toUpperCase();
     rooms[roomId] = { players: [{ id: socket.id, user: socket.user, mutedUntil: 0 }], messages: [] };
@@ -132,7 +137,6 @@ io.on('connection', (socket) => {
     io.to(roomId).emit('players_update', getPlayersList(roomId));
   });
 
-  // ВОЙТИ В КОМНАТУ
   socket.on('join_room', ({ roomId }) => {
     const room = rooms[roomId];
     if (!room) return socket.emit('error_msg', 'Комната не найдена');
@@ -144,7 +148,6 @@ io.on('connection', (socket) => {
     io.to(roomId).emit('players_update', getPlayersList(roomId));
   });
 
-  // НАЧАТЬ ИГРУ
   socket.on('start_game', ({ roomId }) => {
     const room = rooms[roomId];
     if (!room) return;
@@ -156,17 +159,9 @@ io.on('connection', (socket) => {
     }
   });
 
-  // РЕЛЕЙ КООРДИНАТ
-  socket.on('player_update', ({ roomId, data }) => {
-    socket.to(roomId).emit('opponent_update', data);
-  });
+  socket.on('player_update', ({ roomId, data }) => { socket.to(roomId).emit('opponent_update', data); });
+  socket.on('shoot', ({ roomId, bullet }) => { socket.to(roomId).emit('opponent_shoot', bullet); });
 
-  // РЕЛЕЙ ВЫСТРЕЛОВ
-  socket.on('shoot', ({ roomId, bullet }) => {
-    socket.to(roomId).emit('opponent_shoot', bullet);
-  });
-
-  // ЧАТ И КОМАНДЫ
   socket.on('chat_message', ({ text }) => {
     const room = rooms[socket.roomId];
     if (!room) return;
@@ -188,18 +183,15 @@ io.on('connection', (socket) => {
       if (cmd === 'kick') {
         if (!isMod) return socket.emit('error_msg', 'Нет прав (нужен Модер+)');
         if (!target) return socket.emit('error_msg', 'Игрок не найден');
-        if (target.user.role === 'creator' && myRole !== 'creator') return socket.emit('error_msg', 'Нельзя кикнуть Создателя');
         io.to(target.id).emit('kicked');
         room.players = room.players.filter(p => p.id !== target.id);
         io.to(socket.roomId).emit('players_update', getPlayersList(socket.roomId));
-        io.to(socket.roomId).emit('chat_message', { name: 'СИСТЕМА', role: 'admin', color: '#ff0000', text: 'Игрок ' + target.user.username + ' кикнут.', time: Date.now() });
       }
       else if (cmd === 'mute') {
         if (!isMod) return socket.emit('error_msg', 'Нет прав (нужен Модер+)');
         if (!target) return socket.emit('error_msg', 'Игрок не найден');
         target.mutedUntil = Date.now() + 5 * 60 * 1000;
         io.to(socket.roomId).emit('players_update', getPlayersList(socket.roomId));
-        io.to(socket.roomId).emit('chat_message', { name: 'СИСТЕМА', role: 'admin', color: '#ff0000', text: 'Игрок ' + target.user.username + ' замьючен на 5 мин.', time: Date.now() });
       }
       else if (cmd === 'role') {
         if (!isAdmin) return socket.emit('error_msg', 'Нет прав (нужен Админ+)');
@@ -207,17 +199,14 @@ io.on('connection', (socket) => {
         const validRoles = ['player', 'helper', 'moderator', 'admin'];
         if (myRole === 'creator') validRoles.push('creator');
         if (!validRoles.includes(value)) return socket.emit('error_msg', 'Неверная роль');
-        if (target.user.role === 'creator' && myRole !== 'creator') return socket.emit('error_msg', 'Нельзя менять роль Создателя');
         setUserRole(target.user.id, value);
         target.user.role = value;
         io.to(socket.roomId).emit('players_update', getPlayersList(socket.roomId));
-        io.to(socket.roomId).emit('chat_message', { name: 'СИСТЕМА', role: 'admin', color: '#ff0000', text: target.user.username + ' теперь ' + value, time: Date.now() });
       }
       else if (cmd === 'createpromo') {
         if (myRole !== 'creator') return socket.emit('error_msg', 'Только Создатель может создавать промокоды');
         const amount = parseInt(args[1]);
         if (isNaN(amount) || amount <= 0) return socket.emit('error_msg', 'Укажи количество кристаллов: /createpromo 20');
-        
         const code = 'PROMO-' + Math.random().toString(36).substring(2, 6).toUpperCase() + '-' + amount;
         if (createPromo(code, amount, socket.user.id)) {
           socket.emit('chat_message', { name: 'СИСТЕМА', role: 'creator', color: '#ffd700', text: '✅ Промокод создан: /code ' + code + ' (дает ' + amount + ' 💎)', time: Date.now() });
@@ -228,7 +217,6 @@ io.on('connection', (socket) => {
       else if (cmd === 'code') {
         const promoCode = args[1];
         if (!promoCode) return socket.emit('error_msg', 'Используй: /code PROMO-XXXX');
-        
         const result = usePromo(socket.user.id, promoCode);
         if (result.error) {
           socket.emit('error_msg', result.error);
@@ -242,7 +230,6 @@ io.on('connection', (socket) => {
         if (myRole !== 'creator') return socket.emit('error_msg', 'Только Создатель может удалять промокоды');
         const codeToDelete = args[1];
         if (!codeToDelete) return socket.emit('error_msg', 'Укажи код: /deletecode PROMO-XXXX');
-        
         const result = deletePromo(codeToDelete);
         if (result.error) {
           socket.emit('error_msg', result.error);
@@ -262,7 +249,6 @@ io.on('connection', (socket) => {
     io.to(socket.roomId).emit('chat_message', msg);
   });
 
-  // ОТКЛЮЧЕНИЕ
   socket.on('disconnect', () => {
     const room = rooms[socket.roomId];
     if (!room) return;
