@@ -37,6 +37,7 @@ db.exec(`
   );
 `);
 
+// Создатель
 function ensureCreator() {
   const exists = db.prepare('SELECT id FROM users WHERE role = ?').get('creator');
   if (!exists) {
@@ -52,9 +53,11 @@ function registerUser(username, password) {
   if (!password || password.length < 4) return { error: 'Пароль мин. 4 символа' };
   const exists = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
   if (exists) return { error: 'Логин занят' };
+  
   const hash = bcrypt.hashSync(password, 10);
   let role = 'player';
   if (username.toLowerCase() === 'creator') role = 'creator';
+  
   const info = db.prepare('INSERT INTO users (username, password, role) VALUES (?, ?, ?)').run(username, hash, role);
   return { id: info.lastInsertRowid, username, role };
 }
@@ -77,7 +80,7 @@ function setUserRole(id, role) {
   return true;
 }
 
-// ===== ПРОМОКОДЫ =====
+// Промокоды
 function createPromo(code, crystals, creatorId) {
   try {
     db.prepare('INSERT INTO promocodes (code, crystals, creator_id) VALUES (?, ?, ?)').run(code, crystals, creatorId);
