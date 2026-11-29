@@ -27,6 +27,10 @@ addColumn('daily_kills', `ALTER TABLE users ADD COLUMN daily_kills INTEGER NOT N
 addColumn('daily_waves', `ALTER TABLE users ADD COLUMN daily_waves INTEGER NOT NULL DEFAULT 0`);
 addColumn('daily_score', `ALTER TABLE users ADD COLUMN daily_score INTEGER NOT NULL DEFAULT 0`);
 addColumn('easteregg_found', `ALTER TABLE users ADD COLUMN easteregg_found INTEGER NOT NULL DEFAULT 0`);
+addColumn('armor_inventory', `ALTER TABLE users ADD COLUMN armor_inventory TEXT NOT NULL DEFAULT '[1]'`);
+addColumn('equipped_armor', `ALTER TABLE users ADD COLUMN equipped_armor INTEGER NOT NULL DEFAULT 1`);
+addColumn('raid_stash', `ALTER TABLE users ADD COLUMN raid_stash TEXT NOT NULL DEFAULT '[]'`);
+db.exec(`CREATE TABLE IF NOT EXISTS raid_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,map_id TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active',loot_json TEXT NOT NULL DEFAULT '[]',started_at INTEGER DEFAULT (strftime('%s','now')),finished_at INTEGER); CREATE INDEX IF NOT EXISTS idx_raid_sessions_user ON raid_sessions(user_id,status);`);
 function safeJson(v, fallback) { try { const x=JSON.parse(v||''); return Array.isArray(x)?x:fallback; } catch { return fallback; } }
 function publicUser(row) {
  if (!row) return null;
@@ -34,7 +38,7 @@ function publicUser(row) {
   owned_weapons:safeJson(row.owned_weapons,['pistol']), equipped_weapon:row.equipped_weapon||'pistol', xp:row.xp||0, level:row.level||1,
   total_kills:row.total_kills||0, total_score:row.total_score||0, skin:row.skin||'cyan', owned_skins:safeJson(row.owned_skins,['cyan']),
   pass_claims:safeJson(row.pass_claims,[]), daily_date:row.daily_date||'', daily_kills:row.daily_kills||0, daily_waves:row.daily_waves||0,
-  daily_score:row.daily_score||0, easteregg_found:!!row.easteregg_found };
+  daily_score:row.daily_score||0, easteregg_found:!!row.easteregg_found, armor_inventory:safeJson(row.armor_inventory,'[1]'), equipped_armor:row.equipped_armor||1, raid_stash:safeJson(row.raid_stash,[]) };
 }
 function ensureCreator(){ if(!db.prepare('SELECT id FROM users WHERE role=?').get('creator')) { const hash=bcrypt.hashSync('CREATOR_PASSWORD_123',10); db.prepare('INSERT INTO users(username,password,role) VALUES(?,?,?)').run('creator',hash,'creator'); console.log('Создан аккаунт creator'); } }
 ensureCreator();
