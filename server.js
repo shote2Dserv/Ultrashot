@@ -3,7 +3,7 @@ const app = express();
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
-const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo } = require('./db');
+const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, leaderboard } = require('./db');
 
 const JWT_SECRET = 'neon_shooter_secret_2024';
 app.use(express.json());
@@ -76,6 +76,16 @@ app.post('/api/activate_promo', (req, res) => {
     const user = getUserById(decoded.id);
     res.json({ success: true, crystals: result.crystals, newBalance: user.crystals });
   } catch { res.status(401).json({ error: 'Ошибка' }); }
+});
+
+// Таблица лидеров — всегда возвращаем JSON, а не HTML-страницу ошибки
+app.get('/api/leaderboard', (req, res) => {
+  try {
+    res.json(leaderboard());
+  } catch (error) {
+    console.error('Ошибка таблицы лидеров:', error);
+    res.status(500).json({ error: 'Не удалось загрузить таблицу лидеров' });
+  }
 });
 
 // Админские API
