@@ -299,6 +299,7 @@ app.post('/api/easteregg', (req, res) => {
 const ROLES = { player: 0, helper: 1, moderator: 2, admin: 3, creator: 4 };
 const ROLE_COLORS = { player: '#00ffff', helper: '#00ff88', moderator: '#ffaa00', admin: '#ff0055', creator: '#ff00ff' };
 const rooms = {};
+const liveMatches = {};
 
 io.use((socket, next) => {
   const token = socket.handshake.auth.token;
@@ -322,7 +323,7 @@ io.on('connection', (socket) => {
     if(members.some(p=>!io.sockets.sockets.get(socket.id)||p.id!==socket.user.id) && !members.some(p=>[...io.sockets.sockets.values()].some(s=>s.user?.id===p.id)))return socket.emit('esports_queue_error','Оба игрока команды должны быть онлайн.');
     esportsQueue.push({userId:socket.user.id,teamId:team.id,team:{id:team.id,name:team.name,tag:team.tag},members, socketId:socket.id, rating:esportsStats(socket.user.id).rating, at:Date.now()});
     socket.emit('esports_queue_status',{queued:true,position:esportsQueue.length});
-    if(esportsQueue.length>=2){const a=esportsQueue.shift(),b=esportsQueue.shift();const code='ES'+Math.random().toString(36).slice(2,8).toUpperCase();const players=a.members.concat(b.members);const teamA=a.members.map(p=>({id:p.id,username:p.username}));const teamB=b.members.map(p=>({id:p.id,username:p.username}));db.prepare("INSERT INTO esports_matches(code,status,team_a,team_b,players_json) VALUES(?,?,?,?,?)").run(code,'playing',JSON.stringify(teamA),JSON.stringify(teamB),JSON.stringify(players));for(const q of [a,b]){for(const member of q.members){for(const s of io.sockets.sockets.values()){if(s.user?.id===member.id){s.join(code);s.emit('esports_match_found',{code,teamA,teamB,map:'cybercity',format:'2v2',yourTeam:q===a?'A':'B'});}}}}}
+    if(esportsQueue.length>=2){const a=esportsQueue.shift(),b=esportsQueue.shift();const code='ES'+Math.random().toString(36).slice(2,8).toUpperCase();const players=a.members.concat(b.members);const teamA=a.members.map(p=>({id:p.id,username:p.username}));const teamB=b.members.map(p=>({id:p.id,username:p.username}));db.prepare("INSERT INTO esports_matches(code,status,team_a,team_b,players_json) VALUES(?,?,?,?,?)").run(code,'playing',JSON.stringify(teamA),JSON.stringify(teamB),JSON.stringify(players));liveMatches[code]={players:[],positions:{}};for(const q of [a,b]){for(const member of q.members){for(const s of io.sockets.sockets.values()){if(s.user?.id===member.id){const team=q===a?'NEON':'CYBER';s.join(code);liveMatches[code].players.push({id:s.id,userId:s.user.id,name:s.user.username,team});s.emit('esports_match_found',{code,teamA,teamB,map:'cybercity',format:'2v2',yourTeam:q===a?'A':'B'});}}}}}
   });
   socket.on('esports_queue_leave',()=>{for(let i=esportsQueue.length-1;i>=0;i--)if(esportsQueue[i].userId===socket.user.id)esportsQueue.splice(i,1);socket.emit('esports_queue_status',{queued:false});});
 
@@ -357,7 +358,20 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('player_update', ({ roomId, data }) => { const room=rooms[roomId]; if(!room || !data) return; const member=room.players.find(p=>p.id===socket.id); if(!member) return; socket.to(roomId).emit('opponent_update', { ...data, id:socket.id, name:socket.user.username, team:member.team }); });
+  socket.on('player_update', ({ roomId, data }) => {
+    if(!data || !roomId) return;
+    const live=liveMatches[roomId];
+    if(live){const member=live.players.find(p=>p.id===socket.id);if(!member)return;const state={...data,id:socket.id,name:member.name,team:member.team};live.positions[socket.id]=state;socket.to(roomId).emit('opponent_update',state);return;}
+    const room=rooms[roomId];if(!room)return;const member=room.players.find(p=>p.id===socket.id);if(!member)return;socket.to(roomId).emit('opponent_update',{...data,id:socket.id,name:socket.user.username,team:member.team});
+  });
+  socket.on('spectate_match',({roomId})=>{
+    const code=String(roomId||'').trim().toUpperCase();const live=liveMatches[code];
+    if(!live||!live.players.length)return socket.emit('spectator_error','Матч не найден или уже завершён');
+    socket.join(code);socket.spectatingRoom=code;
+    const players=live.players.map(p=>live.positions[p.id]||{id:p.id,name:p.name,team:p.team});
+    socket.emit('spectator_joined',{roomId:code,players});
+  });
+  socket.on('spectate_leave',({roomId})=>{const code=String(roomId||socket.spectatingRoom||'').trim().toUpperCase();if(code)socket.leave(code);socket.spectatingRoom=null;});
   socket.on('shoot', ({ roomId, bullet }) => { socket.to(roomId).emit('opponent_shoot', bullet); });
 
   socket.on('chat_message', ({ text }) => {
@@ -449,6 +463,7 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     for(let i=esportsQueue.length-1;i>=0;i--) if(esportsQueue[i].userId===socket.user.id) esportsQueue.splice(i,1);
+    for(const code of Object.keys(liveMatches)){const live=liveMatches[code];live.players=live.players.filter(p=>p.id!==socket.id);delete live.positions[socket.id];if(!live.players.length)delete liveMatches[code];else io.to(code).emit('spectator_players_update',live.players.map(p=>live.positions[p.id]||{id:p.id,name:p.name,team:p.team}));}
     const room = rooms[socket.roomId];
     if (!room) return;
     room.players = room.players.filter(p => p.id !== socket.id);
