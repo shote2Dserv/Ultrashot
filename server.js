@@ -3,9 +3,23 @@ const app = express();
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
-const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, leaderboard } = require('./db');
+const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
 
 const JWT_SECRET = 'neon_shooter_secret_2024';
+
+// Цены оружия задаются только на сервере — клиент не может подменить стоимость.
+const WEAPON_PRICES = {
+  shotgun: 150,
+  smg: 220,
+  sniper: 350,
+  rocket: 500,
+  laser: 650,
+  tesla: 850,
+  minigun: 1000,
+  plasmacutter: 1200,
+  ioncannon: 1600,
+  voidreaper: 2200
+};
 app.use(express.json());
 
 // CORS
@@ -46,25 +60,21 @@ app.get('/api/me', (req, res) => {
 });
 
 app.post('/api/save_run', (req, res) => {
-  const { token, crystals } = req.body;
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    const { db } = require('./db');
-    db.prepare('UPDATE users SET crystals = crystals + ? WHERE id = ?').run(crystals, decoded.id);
-    res.json({ success: true });
-  } catch { res.status(401).json({ error: 'Ошибка' }); }
+  const user = readAuthUser(req, res); if (!user) return;
+  try { const result = recordRun(user.id, { score: req.body.score, kills: req.body.kills, wave: req.body.wave });
+    if (result.error) return res.status(400).json(result);
+    res.json({ success: true, earned: result.earned, xp: result.xp, user: result.user });
+  } catch (e) { console.error('save_run', e); res.status(500).json({ error: 'Не удалось сохранить результат' }); }
 });
 
 app.post('/api/buy_upg', (req, res) => {
-  const { token, upgId, cost } = req.body;
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    const { db } = require('./db');
-    const col = upgId === 'hp' ? 'upg_hp' : 'upg_dmg';
-    db.prepare(`UPDATE users SET crystals = crystals - ?, ${col} = ${col} + 1 WHERE id = ?`).run(cost, decoded.id);
-    const user = getUserById(decoded.id);
-    res.json(user);
-  } catch { res.status(401).json({ error: 'Ошибка' }); }
+  const user = readAuthUser(req, res); if (!user) return;
+  const { upgId } = req.body || {}; const costs = { hp: 5, dmg: 10 };
+  if (!Object.prototype.hasOwnProperty.call(costs, upgId)) return res.status(400).json({ error: 'Неизвестное улучшение' });
+  const cost = costs[upgId]; const col = upgId === 'hp' ? 'upg_hp' : 'upg_dmg';
+  const result = db.prepare(`UPDATE users SET crystals=crystals-?, ${col}=${col}+1 WHERE id=? AND crystals>=?`).run(cost, user.id, cost);
+  if (!result.changes) return res.status(400).json({ error: 'Недостаточно кристаллов' });
+  res.json(getUserById(user.id));
 });
 
 app.post('/api/activate_promo', (req, res) => {
@@ -76,16 +86,6 @@ app.post('/api/activate_promo', (req, res) => {
     const user = getUserById(decoded.id);
     res.json({ success: true, crystals: result.crystals, newBalance: user.crystals });
   } catch { res.status(401).json({ error: 'Ошибка' }); }
-});
-
-// Таблица лидеров — всегда возвращаем JSON, а не HTML-страницу ошибки
-app.get('/api/leaderboard', (req, res) => {
-  try {
-    res.json(leaderboard());
-  } catch (error) {
-    console.error('Ошибка таблицы лидеров:', error);
-    res.status(500).json({ error: 'Не удалось загрузить таблицу лидеров' });
-  }
 });
 
 // Админские API
@@ -149,6 +149,133 @@ app.post('/api/admin/deletepromo', (req, res) => {
   } catch { res.status(401).json({ error: 'Ошибка' }); }
 });
 
+// ===== МАГАЗИН ОРУЖИЯ =====
+// Поддерживает токен как в Authorization: Bearer ... так и в req.body.token.
+function readAuthUser(req, res) {
+  const token = req.headers.authorization?.split(' ')[1] || req.body?.token;
+  if (!token) {
+    res.status(401).json({ error: 'Нет токена' });
+    return null;
+  }
+
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const user = getUserById(decoded.id);
+    if (!user) {
+      res.status(404).json({ error: 'Пользователь не найден' });
+      return null;
+    }
+    return user;
+  } catch {
+    res.status(401).json({ error: 'Неверный токен' });
+    return null;
+  }
+}
+
+// Получить баланс, купленное и выбранное оружие.
+app.get('/api/shop/weapons', (req, res) => {
+  const user = readAuthUser(req, res);
+  if (!user) return;
+
+  res.json({
+    weapons: WEAPON_PRICES,
+    user: {
+      crystals: user.crystals,
+      owned_weapons: user.owned_weapons,
+      equipped_weapon: user.equipped_weapon
+    }
+  });
+});
+
+// Купить оружие. Цена берётся только из серверного каталога.
+app.post('/api/shop/buy', (req, res) => {
+  const user = readAuthUser(req, res);
+  if (!user) return;
+
+  const { weaponId } = req.body || {};
+  const price = WEAPON_PRICES[weaponId];
+  if (!price) return res.status(400).json({ error: 'Неизвестное оружие' });
+
+  try {
+    const result = purchaseWeapon(user.id, weaponId, price);
+    if (result.error) return res.status(400).json(result);
+    return res.json({
+      success: true,
+      message: 'Оружие куплено и экипировано!',
+      user: result.user
+    });
+  } catch (error) {
+    console.error('Ошибка покупки оружия:', error);
+    return res.status(500).json({ error: 'Не удалось купить оружие' });
+  }
+});
+
+// Выбрать уже купленное оружие.
+app.post('/api/shop/equip', (req, res) => {
+  const user = readAuthUser(req, res);
+  if (!user) return;
+
+  const { weaponId } = req.body || {};
+  if (!Object.prototype.hasOwnProperty.call(WEAPON_PRICES, weaponId)) {
+    return res.status(400).json({ error: 'Неизвестное оружие' });
+  }
+
+  try {
+    const result = equipWeapon(user.id, weaponId);
+    if (result.error) return res.status(400).json(result);
+    return res.json({
+      success: true,
+      message: 'Оружие экипировано!',
+      user: result.user
+    });
+  } catch (error) {
+    console.error('Ошибка выбора оружия:', error);
+    return res.status(500).json({ error: 'Не удалось выбрать оружие' });
+  }
+});
+
+// ===== NEON ULTRA 5.15: ПРОФИЛЬ, СКИНЫ, ПРОПУСК, РЕЙТИНГ =====
+function sendLeaderboard(req, res) {
+  try {
+    const rows = leaderboard();
+    return res.json({ leaderboard: Array.isArray(rows) ? rows : [] });
+  } catch (error) {
+    console.error('Ошибка таблицы лидеров:', error);
+    return res.status(500).json({ error: 'Не удалось загрузить таблицу лидеров' });
+  }
+}
+app.get('/api/stats/leaderboard', sendLeaderboard);
+// Совместимость со старым адресом API.
+app.get('/api/leaderboard', sendLeaderboard);
+app.get('/api/battlepass', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  res.json({ xp: user.xp, level: user.level, claims: user.pass_claims, tiers: PASS_TIERS, daily: { kills: user.daily_kills, waves: user.daily_waves, score: user.daily_score, date: user.daily_date } });
+});
+app.post('/api/battlepass/claim', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  const result = claimPass(user.id, req.body?.tierId); if (result.error) return res.status(400).json(result);
+  res.json({ success: true, user: result.user, message: result.message });
+});
+app.get('/api/skins', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  res.json({ skins: SKINS, user: { crystals: user.crystals, skin: user.skin, owned_skins: user.owned_skins } });
+});
+app.post('/api/skins/buy', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  const result = buySkin(user.id, req.body?.skinId); if (result.error) return res.status(400).json(result);
+  res.json({ success: true, user: result.user });
+});
+app.post('/api/skins/equip', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  const result = equipSkin(user.id, req.body?.skinId); if (result.error) return res.status(400).json(result);
+  res.json({ success: true, user: result.user });
+});
+app.post('/api/easteregg', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  if (req.body?.code !== 'NEON777') return res.status(400).json({ error: 'Неверный код' });
+  const result = unlockEasterEgg(user.id); res.json(result);
+});
+
 // ===== SOCKET.IO =====
 const ROLES = { player: 0, helper: 1, moderator: 2, admin: 3, creator: 4 };
 const ROLE_COLORS = { player: '#00ffff', helper: '#00ff88', moderator: '#ffaa00', admin: '#ff0055', creator: '#ff00ff' };
@@ -169,7 +296,7 @@ io.use((socket, next) => {
 io.on('connection', (socket) => {
   socket.on('create_room', () => {
     const roomId = Math.random().toString(36).substring(2, 8).toUpperCase();
-    rooms[roomId] = { players: [{ id: socket.id, user: socket.user, mutedUntil: 0 }], messages: [] };
+    rooms[roomId] = { players: [{ id: socket.id, user: socket.user, mutedUntil: 0, team: 'NEON' }], messages: [], started: false };
     socket.join(roomId);
     socket.roomId = roomId;
     socket.emit('room_created', { roomId });
@@ -179,8 +306,8 @@ io.on('connection', (socket) => {
   socket.on('join_room', ({ roomId }) => {
     const room = rooms[roomId];
     if (!room) return socket.emit('error_msg', 'Комната не найдена');
-    if (room.players.length >= 3) return socket.emit('error_msg', 'Комната полна (макс 3)');
-    room.players.push({ id: socket.id, user: socket.user, mutedUntil: 0 });
+    if (room.players.length >= 6) return socket.emit('error_msg', 'Комната полна (макс 6)');
+    room.players.push({ id: socket.id, user: socket.user, mutedUntil: 0, team: room.players.filter(p=>p.team==='CYBER').length <= room.players.filter(p=>p.team==='NEON').length ? 'CYBER' : 'NEON' });
     socket.join(roomId);
     socket.roomId = roomId;
     socket.emit('room_joined', { roomId, messages: room.messages.slice(-20) });
@@ -198,7 +325,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('player_update', ({ roomId, data }) => { socket.to(roomId).emit('opponent_update', data); });
+  socket.on('player_update', ({ roomId, data }) => { const room=rooms[roomId]; if(!room || !data) return; const member=room.players.find(p=>p.id===socket.id); if(!member) return; socket.to(roomId).emit('opponent_update', { ...data, id:socket.id, name:socket.user.username, team:member.team }); });
   socket.on('shoot', ({ roomId, bullet }) => { socket.to(roomId).emit('opponent_shoot', bullet); });
 
   socket.on('chat_message', ({ text }) => {
@@ -300,7 +427,7 @@ io.on('connection', (socket) => {
 function getPlayersList(roomId) {
   const room = rooms[roomId];
   if (!room) return [];
-  return room.players.map(p => ({ id: p.id, name: p.user.username, role: p.user.role, color: ROLE_COLORS[p.user.role], muted: p.mutedUntil > Date.now() }));
+  return room.players.map(p => ({ id: p.id, name: p.user.username, role: p.user.role, color: ROLE_COLORS[p.user.role], team: p.team || 'NEON', muted: p.mutedUntil > Date.now() }));
 }
 
 const PORT = process.env.PORT || 10000;
