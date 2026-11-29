@@ -172,6 +172,25 @@ function readAuthUser(req, res) {
   }
 }
 
+
+
+// ===== NEON ULTRA ESPORTS API =====
+const esportsQueue = [];
+function esportsTeamFor(userId){return db.prepare(`SELECT t.*,m.user_id FROM esports_teams t JOIN esports_team_members m ON m.team_id=t.id WHERE m.user_id=?`).get(userId)||null;}
+function esportsStats(userId){db.prepare('INSERT OR IGNORE INTO esports_stats(user_id) VALUES(?)').run(userId);return db.prepare('SELECT rating,wins,losses,draws,matches,mvp FROM esports_stats WHERE user_id=?').get(userId);}
+app.get('/api/esports/profile',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const team=esportsTeamFor(u.id);res.json({user:{id:u.id,username:u.username},stats:esportsStats(u.id),team:team?{id:team.id,name:team.name,tag:team.tag,captain_id:team.captain_id}:null});});
+app.get('/api/esports/leaderboard',(req,res)=>{const rows=db.prepare(`SELECT u.username,s.rating,s.wins,s.losses,s.draws,s.matches,s.mvp FROM esports_stats s JOIN users u ON u.id=s.user_id ORDER BY s.rating DESC,s.wins DESC LIMIT 50`).all();res.json({leaderboard:rows});});
+app.post('/api/esports/team/create',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const name=String(req.body?.name||'').trim().slice(0,20);const tag=String(req.body?.tag||'').trim().toUpperCase();if(name.length<3||!/^[A-Z0-9]{2,5}$/.test(tag))return res.status(400).json({error:'Название: 3–20 символов, тег: 2–5 латинских букв/цифр'});if(esportsTeamFor(u.id))return res.status(400).json({error:'Ты уже состоишь в команде'});try{const info=db.transaction(()=>{const t=db.prepare('INSERT INTO esports_teams(name,tag,captain_id) VALUES(?,?,?)').run(name,tag,u.id);db.prepare('INSERT INTO esports_team_members(team_id,user_id) VALUES(?,?)').run(t.lastInsertRowid,u.id);return t.lastInsertRowid;})();res.json({success:true,team:db.prepare('SELECT * FROM esports_teams WHERE id=?').get(info)});}catch(e){res.status(400).json({error:'Название или тег уже заняты'});}});
+app.post('/api/esports/team/join',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const tag=String(req.body?.tag||'').trim().toUpperCase();if(esportsTeamFor(u.id))return res.status(400).json({error:'Сначала выйди из текущей команды'});const t=db.prepare('SELECT * FROM esports_teams WHERE tag=?').get(tag);if(!t)return res.status(404).json({error:'Команда не найдена'});const count=db.prepare('SELECT COUNT(*) n FROM esports_team_members WHERE team_id=?').get(t.id).n;if(count>=2)return res.status(400).json({error:'В команде уже 2 игрока'});db.prepare('INSERT INTO esports_team_members(team_id,user_id) VALUES(?,?)').run(t.id,u.id);res.json({success:true,team:t});});
+app.post('/api/esports/team/leave',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const t=esportsTeamFor(u.id);if(!t)return res.status(400).json({error:'Ты не в команде'});const members=db.prepare('SELECT user_id FROM esports_team_members WHERE team_id=? ORDER BY joined_at').all(t.id);if(t.captain_id===u.id&&members.length>1)return res.status(400).json({error:'Перед выходом капитан должен передать лидерство'});db.prepare('DELETE FROM esports_team_members WHERE user_id=?').run(u.id);if(members.length===1)db.prepare('DELETE FROM esports_teams WHERE id=?').run(t.id);res.json({success:true});});
+app.get('/api/esports/team',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const t=esportsTeamFor(u.id);if(!t)return res.json({team:null});const members=db.prepare(`SELECT u.id,u.username,s.rating FROM esports_team_members m JOIN users u ON u.id=m.user_id LEFT JOIN esports_stats s ON s.user_id=u.id WHERE m.team_id=?`).all(t.id);res.json({team:{id:t.id,name:t.name,tag:t.tag,captain_id:t.captain_id,members}});});
+app.get('/api/esports/matches',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;res.json({matches:db.prepare('SELECT id,code,status,team_a,team_b,winner,created_at,finished_at FROM esports_matches WHERE players_json LIKE ? ORDER BY id DESC LIMIT 20').all('%"id":'+u.id+'%')});});
+app.post('/api/esports/match/report',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const code=String(req.body?.code||'');const winner=req.body?.winner;if(!['A','B','draw'].includes(winner))return res.status(400).json({error:'Неверный результат'});const m=db.prepare('SELECT * FROM esports_matches WHERE code=? AND status=?').get(code,'playing');if(!m)return res.status(404).json({error:'Матч не найден или уже завершён'});const players=JSON.parse(m.players_json);if(!players.some(p=>p.id===u.id))return res.status(403).json({error:'Ты не участник матча'});if(!m.reported_by){db.prepare('UPDATE esports_matches SET winner=?,reported_by=? WHERE id=?').run(winner,u.id,m.id);return res.json({success:true,pendingConfirmation:true,message:'Результат отправлен. Ждём подтверждения другого участника.'});}if(m.reported_by===u.id)return res.status(400).json({error:'Другой участник должен подтвердить результат'});if(m.winner!==winner)return res.status(409).json({error:'Результаты не совпали. Нужен разбор администратором.'});
+const teamA=JSON.parse(m.team_a),teamB=JSON.parse(m.team_b);const winners=winner==='A'?teamA:winner==='B'?teamB:[];const losers=winner==='A'?teamB:winner==='B'?teamA:[];const K=32;const avgA=teamA.reduce((s,p)=>s+esportsStats(p.id).rating,0)/2;const avgB=teamB.reduce((s,p)=>s+esportsStats(p.id).rating,0)/2;const expectedA=1/(1+Math.pow(10,(avgB-avgA)/400));const actualA=winner==='A'?1:winner==='B'?0:.5;const delta=Math.round(K*(actualA-expectedA));db.transaction(()=>{for(const p of teamA.concat(teamB)){db.prepare('INSERT OR IGNORE INTO esports_stats(user_id) VALUES(?)').run(p.id);const isA=teamA.some(x=>x.id===p.id);const won=(winner==='A'&&isA)||(winner==='B'&&!isA);const draw=winner==='draw';db.prepare('UPDATE esports_stats SET rating=MAX(0,rating+?),wins=wins+?,losses=losses+?,draws=draws+?,matches=matches+1 WHERE user_id=?').run(draw?0:(isA?delta:-delta),won?1:0,(!won&&!draw)?1:0,draw?1:0,p.id);}db.prepare("UPDATE esports_matches SET status='finished',confirmed_by=?,finished_at=strftime('%s','now') WHERE id=?").run(u.id,m.id);})();res.json({success:true,confirmed:true,message:'Матч подтверждён. Рейтинг обновлён.'});});
+app.post('/api/esports/tournament/create',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;if(!['creator','admin'].includes(u.role))return res.status(403).json({error:'Только администратор может создавать турниры'});const name=String(req.body?.name||'').trim().slice(0,50);const max=Math.max(4,Math.min(32,Number(req.body?.maxTeams)||8));if(name.length<3)return res.status(400).json({error:'Название слишком короткое'});const x=db.prepare('INSERT INTO esports_tournaments(name,max_teams,created_by) VALUES(?,?,?)').run(name,max,u.id);res.json({success:true,id:x.lastInsertRowid});});
+app.get('/api/esports/tournaments',(req,res)=>res.json({tournaments:db.prepare(`SELECT t.*, (SELECT COUNT(*) FROM esports_tournament_teams x WHERE x.tournament_id=t.id) team_count FROM esports_tournaments t ORDER BY t.id DESC LIMIT 30`).all()}));
+app.post('/api/esports/tournament/join',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const t=esportsTeamFor(u.id);if(!t)return res.status(400).json({error:'Сначала создай или найди команду'});if(t.captain_id!==u.id)return res.status(403).json({error:'Зарегистрировать команду может капитан'});const tour=db.prepare("SELECT * FROM esports_tournaments WHERE id=? AND status='registration'").get(Number(req.body?.tournamentId));if(!tour)return res.status(404).json({error:'Регистрация закрыта'});const n=db.prepare('SELECT COUNT(*) n FROM esports_tournament_teams WHERE tournament_id=?').get(tour.id).n;if(n>=tour.max_teams)return res.status(400).json({error:'Турнир заполнен'});try{db.prepare('INSERT INTO esports_tournament_teams(tournament_id,team_id) VALUES(?,?)').run(tour.id,t.id);res.json({success:true});}catch{res.status(400).json({error:'Команда уже зарегистрирована'});}});
+
 // Получить баланс, купленное и выбранное оружие.
 app.get('/api/shop/weapons', (req, res) => {
   const user = readAuthUser(req, res);
@@ -293,7 +312,20 @@ io.use((socket, next) => {
   } catch { next(new Error('Неверный токен')); }
 });
 
+
 io.on('connection', (socket) => {
+  socket.on('esports_queue_join', () => {
+    if(esportsQueue.some(x=>x.userId===socket.user.id))return socket.emit('esports_queue_status',{queued:true});
+    const team=esportsTeamFor(socket.user.id);if(!team)return socket.emit('esports_queue_error','Для рейтингового 2v2 нужна команда из двух игроков.');
+    const members=db.prepare('SELECT u.id,u.username FROM esports_team_members m JOIN users u ON u.id=m.user_id WHERE m.team_id=?').all(team.id);
+    if(members.length!==2)return socket.emit('esports_queue_error','В команде должно быть ровно два игрока.');
+    if(members.some(p=>!io.sockets.sockets.get(socket.id)||p.id!==socket.user.id) && !members.some(p=>[...io.sockets.sockets.values()].some(s=>s.user?.id===p.id)))return socket.emit('esports_queue_error','Оба игрока команды должны быть онлайн.');
+    esportsQueue.push({userId:socket.user.id,teamId:team.id,team:{id:team.id,name:team.name,tag:team.tag},members, socketId:socket.id, rating:esportsStats(socket.user.id).rating, at:Date.now()});
+    socket.emit('esports_queue_status',{queued:true,position:esportsQueue.length});
+    if(esportsQueue.length>=2){const a=esportsQueue.shift(),b=esportsQueue.shift();const code='ES'+Math.random().toString(36).slice(2,8).toUpperCase();const players=a.members.concat(b.members);const teamA=a.members.map(p=>({id:p.id,username:p.username}));const teamB=b.members.map(p=>({id:p.id,username:p.username}));db.prepare("INSERT INTO esports_matches(code,status,team_a,team_b,players_json) VALUES(?,?,?,?,?)").run(code,'playing',JSON.stringify(teamA),JSON.stringify(teamB),JSON.stringify(players));for(const q of [a,b]){for(const member of q.members){for(const s of io.sockets.sockets.values()){if(s.user?.id===member.id){s.join(code);s.emit('esports_match_found',{code,teamA,teamB,map:'cybercity',format:'2v2',yourTeam:q===a?'A':'B'});}}}}}
+  });
+  socket.on('esports_queue_leave',()=>{for(let i=esportsQueue.length-1;i>=0;i--)if(esportsQueue[i].userId===socket.user.id)esportsQueue.splice(i,1);socket.emit('esports_queue_status',{queued:false});});
+
   socket.on('create_room', () => {
     const roomId = Math.random().toString(36).substring(2, 8).toUpperCase();
     rooms[roomId] = { players: [{ id: socket.id, user: socket.user, mutedUntil: 0, team: 'NEON' }], messages: [], started: false };
@@ -416,6 +448,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
+    for(let i=esportsQueue.length-1;i>=0;i--) if(esportsQueue[i].userId===socket.user.id) esportsQueue.splice(i,1);
     const room = rooms[socket.roomId];
     if (!room) return;
     room.players = room.players.filter(p => p.id !== socket.id);

@@ -55,4 +55,40 @@ const PASS_TIERS=[{id:'p1',xp:100,reward:'50 💎',crystals:50},{id:'p2',xp:250,
 function claimPass(userId,tierId){const tier=PASS_TIERS.find(t=>t.id===tierId);if(!tier)return{error:'Награда не найдена'};return db.transaction(()=>{const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};const claims=safeJson(u.pass_claims,[]);if(claims.includes(tierId))return{error:'Награда уже получена'};if((u.xp||0)<tier.xp)return{error:'Недостаточно опыта'};claims.push(tierId);let skins=safeJson(u.owned_skins,['cyan']);let crystals=u.crystals;if(tier.crystals)crystals+=tier.crystals;if(tier.skin&&!skins.includes(tier.skin))skins.push(tier.skin);db.prepare('UPDATE users SET crystals=?,owned_skins=?,pass_claims=? WHERE id=?').run(crystals,JSON.stringify(skins),JSON.stringify(claims),userId);return{user:getUserById(userId),message:'Награда получена: '+tier.reward};})();}
 function unlockEasterEgg(userId){const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};if(u.easteregg_found)return{success:true,user:getUserById(userId),already:true};let skins=safeJson(u.owned_skins,['cyan']);if(!skins.includes('glitch'))skins.push('glitch');db.prepare('UPDATE users SET easteregg_found=1,owned_skins=? WHERE id=?').run(JSON.stringify(skins),userId);return{success:true,user:getUserById(userId)};}
 function leaderboard(){return db.prepare('SELECT username,level,total_score,total_kills FROM users ORDER BY total_score DESC,total_kills DESC LIMIT 20').all();}
-module.exports={db,registerUser,loginUser,getUserById,setUserRole,createPromo,usePromo,deletePromo,purchaseWeapon,equipWeapon,buySkin,equipSkin,recordRun,claimPass,unlockEasterEgg,leaderboard,PASS_TIERS,SKINS};
+
+// ===== NEON ULTRA ESPORTS 2v2: безопасные таблицы, старые данные не трогаем =====
+db.exec(`
+CREATE TABLE IF NOT EXISTS esports_teams (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, tag TEXT NOT NULL UNIQUE,
+ captain_id INTEGER NOT NULL, created_at INTEGER DEFAULT (strftime('%s','now'))
+);
+CREATE TABLE IF NOT EXISTS esports_team_members (
+ team_id INTEGER NOT NULL, user_id INTEGER NOT NULL UNIQUE, joined_at INTEGER DEFAULT (strftime('%s','now')),
+ PRIMARY KEY(team_id,user_id), FOREIGN KEY(team_id) REFERENCES esports_teams(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS esports_stats (
+ user_id INTEGER PRIMARY KEY, rating INTEGER NOT NULL DEFAULT 1000, wins INTEGER NOT NULL DEFAULT 0,
+ losses INTEGER NOT NULL DEFAULT 0, draws INTEGER NOT NULL DEFAULT 0, matches INTEGER NOT NULL DEFAULT 0,
+ mvp INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS esports_matches (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'queued',
+ team_a TEXT NOT NULL, team_b TEXT NOT NULL, players_json TEXT NOT NULL, winner TEXT,
+ reported_by INTEGER, confirmed_by INTEGER, created_at INTEGER DEFAULT (strftime('%s','now')), finished_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS esports_seasons (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+ starts_at INTEGER DEFAULT (strftime('%s','now')), ends_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS esports_tournaments (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'registration',
+ max_teams INTEGER NOT NULL DEFAULT 8, bracket_json TEXT NOT NULL DEFAULT '[]',
+ created_by INTEGER NOT NULL, created_at INTEGER DEFAULT (strftime('%s','now'))
+);
+CREATE TABLE IF NOT EXISTS esports_tournament_teams (
+ tournament_id INTEGER NOT NULL, team_id INTEGER NOT NULL, PRIMARY KEY(tournament_id,team_id)
+);
+`);
+function ensureEsportsUser(userId){db.prepare('INSERT OR IGNORE INTO esports_stats(user_id) VALUES(?)').run(userId);}
+
+module.exports={ensureEsportsUser,db,registerUser,loginUser,getUserById,setUserRole,createPromo,usePromo,deletePromo,purchaseWeapon,equipWeapon,buySkin,equipSkin,recordRun,claimPass,unlockEasterEgg,leaderboard,PASS_TIERS,SKINS};
