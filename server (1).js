@@ -1,0 +1,542 @@
+const express = require('express');
+const app = express();
+const http = require('http').createServer(app);
+const io = require('socket.io')(http, { cors: { origin: '*' } });
+const jwt = require('jsonwebtoken');
+const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
+
+const JWT_SECRET = 'neon_shooter_secret_2024';
+
+// Цены оружия задаются только на сервере — клиент не может подменить стоимость.
+const WEAPON_PRICES = {
+  shotgun: 150,
+  smg: 220,
+  sniper: 350,
+  rocket: 500,
+  laser: 650,
+  tesla: 850,
+  minigun: 1000,
+  plasmacutter: 1200,
+  ioncannon: 1600,
+  voidreaper: 2200
+};
+app.use(express.json());
+
+// CORS
+app.use((req, res, next) => {
+  res.header("Access-Control-Allow-Origin", "*");
+  res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
+  res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  if (req.method === 'OPTIONS') return res.sendStatus(200);
+  next();
+});
+
+// ===== API =====
+app.post('/api/register', (req, res) => {
+  const { username, password } = req.body;
+  const result = registerUser(username, password);
+  if (result.error) return res.status(400).json(result);
+  const token = jwt.sign({ id: result.id }, JWT_SECRET, { expiresIn: '7d' });
+  res.json({ token, username: result.username, role: result.role });
+});
+
+app.post('/api/login', (req, res) => {
+  const { username, password } = req.body;
+  const result = loginUser(username, password);
+  if (result.error) return res.status(400).json(result);
+  const token = jwt.sign({ id: result.id }, JWT_SECRET, { expiresIn: '7d' });
+  res.json({ token, username: result.username, role: result.role });
+});
+
+app.get('/api/me', (req, res) => {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ error: 'Нет токена' });
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const user = getUserById(decoded.id);
+    if (!user) return res.status(404).json({ error: 'Не найден' });
+    res.json(user);
+  } catch { res.status(401).json({ error: 'Неверный токен' }); }
+});
+
+app.post('/api/save_run', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  try { const result = recordRun(user.id, { score: req.body.score, kills: req.body.kills, wave: req.body.wave });
+    if (result.error) return res.status(400).json(result);
+    res.json({ success: true, earned: result.earned, xp: result.xp, user: result.user });
+  } catch (e) { console.error('save_run', e); res.status(500).json({ error: 'Не удалось сохранить результат' }); }
+});
+
+app.post('/api/buy_upg', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  const { upgId } = req.body || {}; const costs = { hp: 5, dmg: 10 };
+  if (!Object.prototype.hasOwnProperty.call(costs, upgId)) return res.status(400).json({ error: 'Неизвестное улучшение' });
+  const cost = costs[upgId]; const col = upgId === 'hp' ? 'upg_hp' : 'upg_dmg';
+  const result = db.prepare(`UPDATE users SET crystals=crystals-?, ${col}=${col}+1 WHERE id=? AND crystals>=?`).run(cost, user.id, cost);
+  if (!result.changes) return res.status(400).json({ error: 'Недостаточно кристаллов' });
+  res.json(getUserById(user.id));
+});
+
+app.post('/api/activate_promo', (req, res) => {
+  const { token, code } = req.body;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const result = usePromo(decoded.id, code);
+    if (result.error) return res.status(400).json(result);
+    const user = getUserById(decoded.id);
+    res.json({ success: true, crystals: result.crystals, newBalance: user.crystals });
+  } catch { res.status(401).json({ error: 'Ошибка' }); }
+});
+
+// Админские API
+app.post('/api/admin/crystals', (req, res) => {
+  const { token, target, amount } = req.body;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const admin = getUserById(decoded.id);
+    if (admin.role !== 'creator' && admin.role !== 'admin') return res.status(403).json({ error: 'Нет прав' });
+    const { db } = require('./db');
+    const user = db.prepare('SELECT * FROM users WHERE username = ?').get(target);
+    if (!user) return res.status(404).json({ error: 'Игрок не найден' });
+    db.prepare('UPDATE users SET crystals = crystals + ? WHERE id = ?').run(amount, user.id);
+    res.json({ success: true });
+  } catch { res.status(401).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/admin/role', (req, res) => {
+  const { token, target, role } = req.body;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const admin = getUserById(decoded.id);
+    if (admin.role !== 'creator' && admin.role !== 'admin') return res.status(403).json({ error: 'Нет прав' });
+    const { db } = require('./db');
+    const user = db.prepare('SELECT * FROM users WHERE username = ?').get(target);
+    if (!user) return res.status(404).json({ error: 'Игрок не найден' });
+    const validRoles = ['player', 'helper', 'moderator', 'admin'];
+    if (admin.role === 'creator') validRoles.push('creator');
+    if (!validRoles.includes(role)) return res.status(400).json({ error: 'Неверная роль' });
+    db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, user.id);
+    res.json({ success: true });
+  } catch { res.status(401).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/admin/createpromo', (req, res) => {
+  const { token, amount } = req.body;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const admin = getUserById(decoded.id);
+    if (admin.role !== 'creator' && admin.role !== 'admin') return res.status(403).json({ error: 'Нет прав' });
+    
+    const code = 'PROMO-' + Math.random().toString(36).substring(2, 6).toUpperCase() + '-' + amount;
+    if (createPromo(code, amount, admin.id)) {
+      res.json({ success: true, code });
+    } else {
+      res.status(500).json({ error: 'Ошибка при создании' });
+    }
+  } catch { res.status(401).json({ error: 'Ошибка' }); }
+});
+
+app.post('/api/admin/deletepromo', (req, res) => {
+  const { token, code } = req.body;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const admin = getUserById(decoded.id);
+    if (admin.role !== 'creator' && admin.role !== 'admin') return res.status(403).json({ error: 'Нет прав' });
+    
+    const result = deletePromo(code);
+    if (result.error) return res.status(400).json(result);
+    res.json({ success: true });
+  } catch { res.status(401).json({ error: 'Ошибка' }); }
+});
+
+
+// ===== GOLD: промокоды, баланс и награда за босса =====
+app.post('/api/admin/gold-promo', (req,res)=>{
+  const admin=readAuthUser(req,res); if(!admin)return;
+  if(admin.role!=='creator'&&admin.role!=='admin')return res.status(403).json({error:'Нет прав'});
+  const result=createGoldPromo(req.body?.name,Number(req.body?.amount),Number(req.body?.maxUses),admin.id);
+  if(result.error)return res.status(400).json(result);
+  res.json(result);
+});
+app.post('/api/admin/gold-promo/list',(req,res)=>{
+  const admin=readAuthUser(req,res); if(!admin)return;
+  if(admin.role!=='creator'&&admin.role!=='admin')return res.status(403).json({error:'Нет прав'});
+  res.json({promos:listGoldPromos()});
+});
+app.post('/api/admin/gold-promo/info',(req,res)=>{
+  const admin=readAuthUser(req,res); if(!admin)return;
+  if(admin.role!=='creator'&&admin.role!=='admin')return res.status(403).json({error:'Нет прав'});
+  const promo=getGoldPromo(req.body?.name); if(!promo)return res.status(404).json({error:'Промокод не найден'});
+  res.json({promo});
+});
+app.post('/api/admin/gold-promo/delete',(req,res)=>{
+  const admin=readAuthUser(req,res); if(!admin)return;
+  if(admin.role!=='creator'&&admin.role!=='admin')return res.status(403).json({error:'Нет прав'});
+  const result=deleteGoldPromo(req.body?.name); if(result.error)return res.status(404).json(result);
+  res.json(result);
+});
+app.post('/api/gold/activate-promo',(req,res)=>{
+  const user=readAuthUser(req,res); if(!user)return;
+  const result=useGoldPromo(user.id,req.body?.code);
+  if(result.error)return res.status(400).json(result);
+  res.json(result);
+});
+app.post('/api/gold/boss-reward',(req,res)=>{
+  const user=readAuthUser(req,res); if(!user)return;
+  const result=awardBossGold(user.id);
+  if(result.error)return res.status(429).json(result);
+  res.json(result);
+});
+
+// ===== МАГАЗИН ОРУЖИЯ =====
+// Поддерживает токен как в Authorization: Bearer ... так и в req.body.token.
+function readAuthUser(req, res) {
+  const token = req.headers.authorization?.split(' ')[1] || req.body?.token;
+  if (!token) {
+    res.status(401).json({ error: 'Нет токена' });
+    return null;
+  }
+
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const user = getUserById(decoded.id);
+    if (!user) {
+      res.status(404).json({ error: 'Пользователь не найден' });
+      return null;
+    }
+    return user;
+  } catch {
+    res.status(401).json({ error: 'Неверный токен' });
+    return null;
+  }
+}
+
+
+
+// ===== FROST RAID: СКЛАД, БРОНЯ, ДОПУСК И ПОТЕРИ =====
+const RAID_MAPS = {
+  frost_base:{name:'Радиационная база',radiation:true,unlock:1},
+  frozen_metro:{name:'Заражённое метро',radiation:true,unlock:8},
+  nuclear_complex:{name:'Ядерный комплекс',radiation:true,unlock:8},
+  snow_outpost:{name:'Снежный аванпост',radiation:false,unlock:1},
+  ice_depot:{name:'Ледяное депо',radiation:false,unlock:1},
+  abandoned_village:{name:'Заброшенный посёлок',radiation:false,unlock:1},
+  arctic_bunker:{name:'Арктический бункер',radiation:false,unlock:1}
+};
+const ARMOR_PRICES = {1:0,2:150,3:350,4:700,5:1300,6:2200};
+function raidUserState(id){const u=db.prepare('SELECT * FROM users WHERE id=?').get(id);if(!u)return null;let armor=[];let stash=[];try{armor=JSON.parse(u.armor_inventory||'[1]')}catch{}try{stash=JSON.parse(u.raid_stash||'[]')}catch{}return{armor_inventory:Array.isArray(armor)?armor:[1],equipped_armor:Number(u.equipped_armor)||1,stash:Array.isArray(stash)?stash:[],crystals:u.crystals,level:u.level||1};}
+app.get('/api/raid/state',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const state=raidUserState(u.id);const active=db.prepare("SELECT id,map_id,loot_json,started_at FROM raid_sessions WHERE user_id=? AND status='active' ORDER BY id DESC LIMIT 1").get(u.id);res.json({state, maps:RAID_MAPS, prices:ARMOR_PRICES, activeRaid:active||null});});
+app.post('/api/raid/armor/buy',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const level=Number(req.body?.level);const price=ARMOR_PRICES[level];if(price===undefined||level<2)return res.status(400).json({error:'Неверный уровень брони'});const row=db.prepare('SELECT * FROM users WHERE id=?').get(u.id);let owned=[];try{owned=JSON.parse(row.armor_inventory||'[1]')}catch{}if(!Array.isArray(owned))owned=[1];if(owned.includes(level))return res.status(400).json({error:'Такая броня уже есть на складе'});if(row.crystals<price)return res.status(400).json({error:'Недостаточно кристаллов'});owned.push(level);db.prepare('UPDATE users SET crystals=crystals-?,armor_inventory=?,equipped_armor=? WHERE id=?').run(price,JSON.stringify(owned),level,u.id);res.json({success:true,state:raidUserState(u.id)});});
+app.post('/api/raid/armor/equip',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const level=Number(req.body?.level);const s=raidUserState(u.id);if(!Number.isInteger(level)||!s.armor_inventory.includes(level))return res.status(400).json({error:'Этой брони нет на складе'});db.prepare('UPDATE users SET equipped_armor=? WHERE id=?').run(level,u.id);res.json({success:true,state:raidUserState(u.id)});});
+app.post('/api/raid/enter',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const mapId=String(req.body?.mapId||'');const map=RAID_MAPS[mapId];if(!map)return res.status(400).json({error:'Неизвестная карта'});if((u.level||1)<map.unlock)return res.status(403).json({error:'Карта откроется после 7 уровня'});const state=raidUserState(u.id);if(map.radiation&&state.equipped_armor<5)return res.status(403).json({error:'ДОСТУП ЗАПРЕЩЁН: нужна броня V или VI уровня'});const active=db.prepare("SELECT id,loot_json FROM raid_sessions WHERE user_id=? AND status='active' ORDER BY id DESC").all(u.id);const hasLoot=active.some(r=>{try{const x=JSON.parse(r.loot_json||'[]');return !Array.isArray(x)||x.length>0;}catch{return true;}});if(hasLoot)return res.status(409).json({error:'У тебя есть незавершённый рейд с добычей. Сначала заверши его.'});if(active.length){const abandon=db.prepare("UPDATE raid_sessions SET status='abandoned',finished_at=strftime('%s','now') WHERE user_id=? AND status='active'");abandon.run(u.id);}const info=db.prepare('INSERT INTO raid_sessions(user_id,map_id,status,loot_json) VALUES(?,?,?,?)').run(u.id,mapId,'active','[]');res.json({success:true,raidId:info.lastInsertRowid,map,armor:state.equipped_armor,message:'Рейд начат'});});
+app.post('/api/raid/loot',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const raid=db.prepare("SELECT * FROM raid_sessions WHERE user_id=? AND status='active' ORDER BY id DESC LIMIT 1").get(u.id);if(!raid)return res.status(404).json({error:'Активный рейд не найден'});const item=String(req.body?.item||'').trim().slice(0,40);if(!item)return res.status(400).json({error:'Предмет не указан'});let loot=[];try{loot=JSON.parse(raid.loot_json)}catch{}if(loot.length>=40)return res.status(400).json({error:'Рюкзак заполнен'});loot.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:item});db.prepare('UPDATE raid_sessions SET loot_json=? WHERE id=?').run(JSON.stringify(loot),raid.id);res.json({success:true,loot});});
+app.post('/api/raid/extract',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const raid=db.prepare("SELECT * FROM raid_sessions WHERE user_id=? AND status='active' ORDER BY id DESC LIMIT 1").get(u.id);if(!raid)return res.status(404).json({error:'Активный рейд не найден'});let loot=[];try{loot=JSON.parse(raid.loot_json)}catch{}const row=db.prepare('SELECT raid_stash FROM users WHERE id=?').get(u.id);let stash=[];try{stash=JSON.parse(row.raid_stash||'[]')}catch{}stash.push(...loot);db.prepare("UPDATE users SET raid_stash=? WHERE id=?").run(JSON.stringify(stash),u.id);db.prepare("UPDATE raid_sessions SET status='extracted',finished_at=strftime('%s','now') WHERE id=?").run(raid.id);res.json({success:true,secured:loot.length,state:raidUserState(u.id)});});
+app.post('/api/raid/death',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const raid=db.prepare("SELECT * FROM raid_sessions WHERE user_id=? AND status='active' ORDER BY id DESC LIMIT 1").get(u.id);if(!raid)return res.status(404).json({error:'Активный рейд не найден'});const map=RAID_MAPS[raid.map_id];let loot=[];try{loot=JSON.parse(raid.loot_json)}catch{}let dropped=[];if(map.radiation){dropped=loot;const armorDrops=Math.random()<0.35; if(armorDrops){const row=db.prepare('SELECT equipped_armor,armor_inventory FROM users WHERE id=?').get(u.id);const armorLevel=Number(row.equipped_armor)||1;dropped.push({name:'Броня '+armorLevel+' уровня',type:'armor'});let owned=[];try{owned=JSON.parse(row.armor_inventory||'[1]')}catch{}owned=Array.isArray(owned)?owned.filter(x=>Number(x)!==armorLevel):[1];if(!owned.includes(1))owned.unshift(1);const fallback=Math.max(...owned.map(Number).filter(Number.isFinite));db.prepare('UPDATE users SET armor_inventory=?,equipped_armor=? WHERE id=?').run(JSON.stringify(owned),fallback||1,u.id);}}else{const count=loot.length?Math.max(1,Math.floor(Math.random()*Math.min(loot.length,3))+1):0;for(let i=0;i<count;i++){const ix=Math.floor(Math.random()*loot.length);dropped.push(loot.splice(ix,1)[0]);}}const row=db.prepare('SELECT raid_stash FROM users WHERE id=?').get(u.id);let stash=[];try{stash=JSON.parse(row.raid_stash||'[]')}catch{}if(!map.radiation)stash.push(...loot);db.prepare('UPDATE users SET raid_stash=? WHERE id=?').run(JSON.stringify(stash),u.id);db.prepare("UPDATE raid_sessions SET status='dead',finished_at=strftime('%s','now') WHERE id=?").run(raid.id);res.json({success:true,dropped,kept:map.radiation?[]:loot,armorDropped:dropped.some(x=>x.type==='armor'),state:raidUserState(u.id)});});
+app.get('/api/raid/stash',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;res.json({stash:raidUserState(u.id).stash});});
+
+// ===== NEON ULTRA ESPORTS API =====
+const esportsQueue = [];
+function esportsTeamFor(userId){return db.prepare(`SELECT t.*,m.user_id FROM esports_teams t JOIN esports_team_members m ON m.team_id=t.id WHERE m.user_id=?`).get(userId)||null;}
+function esportsStats(userId){db.prepare('INSERT OR IGNORE INTO esports_stats(user_id) VALUES(?)').run(userId);return db.prepare('SELECT rating,wins,losses,draws,matches,mvp FROM esports_stats WHERE user_id=?').get(userId);}
+app.get('/api/esports/profile',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const team=esportsTeamFor(u.id);res.json({user:{id:u.id,username:u.username},stats:esportsStats(u.id),team:team?{id:team.id,name:team.name,tag:team.tag,captain_id:team.captain_id}:null});});
+app.get('/api/esports/leaderboard',(req,res)=>{const rows=db.prepare(`SELECT u.username,s.rating,s.wins,s.losses,s.draws,s.matches,s.mvp FROM esports_stats s JOIN users u ON u.id=s.user_id ORDER BY s.rating DESC,s.wins DESC LIMIT 50`).all();res.json({leaderboard:rows});});
+app.post('/api/esports/team/create',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const name=String(req.body?.name||'').trim().slice(0,20);const tag=String(req.body?.tag||'').trim().toUpperCase();if(name.length<3||!/^[A-Z0-9]{2,5}$/.test(tag))return res.status(400).json({error:'Название: 3–20 символов, тег: 2–5 латинских букв/цифр'});if(esportsTeamFor(u.id))return res.status(400).json({error:'Ты уже состоишь в команде'});try{const info=db.transaction(()=>{const t=db.prepare('INSERT INTO esports_teams(name,tag,captain_id) VALUES(?,?,?)').run(name,tag,u.id);db.prepare('INSERT INTO esports_team_members(team_id,user_id) VALUES(?,?)').run(t.lastInsertRowid,u.id);return t.lastInsertRowid;})();res.json({success:true,team:db.prepare('SELECT * FROM esports_teams WHERE id=?').get(info)});}catch(e){res.status(400).json({error:'Название или тег уже заняты'});}});
+app.post('/api/esports/team/join',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const tag=String(req.body?.tag||'').trim().toUpperCase();if(esportsTeamFor(u.id))return res.status(400).json({error:'Сначала выйди из текущей команды'});const t=db.prepare('SELECT * FROM esports_teams WHERE tag=?').get(tag);if(!t)return res.status(404).json({error:'Команда не найдена'});const count=db.prepare('SELECT COUNT(*) n FROM esports_team_members WHERE team_id=?').get(t.id).n;if(count>=2)return res.status(400).json({error:'В команде уже 2 игрока'});db.prepare('INSERT INTO esports_team_members(team_id,user_id) VALUES(?,?)').run(t.id,u.id);res.json({success:true,team:t});});
+app.post('/api/esports/team/leave',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const t=esportsTeamFor(u.id);if(!t)return res.status(400).json({error:'Ты не в команде'});const members=db.prepare('SELECT user_id FROM esports_team_members WHERE team_id=? ORDER BY joined_at').all(t.id);if(t.captain_id===u.id&&members.length>1)return res.status(400).json({error:'Перед выходом капитан должен передать лидерство'});db.prepare('DELETE FROM esports_team_members WHERE user_id=?').run(u.id);if(members.length===1)db.prepare('DELETE FROM esports_teams WHERE id=?').run(t.id);res.json({success:true});});
+app.get('/api/esports/team',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const t=esportsTeamFor(u.id);if(!t)return res.json({team:null});const members=db.prepare(`SELECT u.id,u.username,s.rating FROM esports_team_members m JOIN users u ON u.id=m.user_id LEFT JOIN esports_stats s ON s.user_id=u.id WHERE m.team_id=?`).all(t.id);res.json({team:{id:t.id,name:t.name,tag:t.tag,captain_id:t.captain_id,members}});});
+app.get('/api/esports/matches',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;res.json({matches:db.prepare('SELECT id,code,status,team_a,team_b,winner,created_at,finished_at FROM esports_matches WHERE players_json LIKE ? ORDER BY id DESC LIMIT 20').all('%"id":'+u.id+'%')});});
+app.post('/api/esports/match/report',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const code=String(req.body?.code||'');const winner=req.body?.winner;if(!['A','B','draw'].includes(winner))return res.status(400).json({error:'Неверный результат'});const m=db.prepare('SELECT * FROM esports_matches WHERE code=? AND status=?').get(code,'playing');if(!m)return res.status(404).json({error:'Матч не найден или уже завершён'});const players=JSON.parse(m.players_json);if(!players.some(p=>p.id===u.id))return res.status(403).json({error:'Ты не участник матча'});if(!m.reported_by){db.prepare('UPDATE esports_matches SET winner=?,reported_by=? WHERE id=?').run(winner,u.id,m.id);return res.json({success:true,pendingConfirmation:true,message:'Результат отправлен. Ждём подтверждения другого участника.'});}if(m.reported_by===u.id)return res.status(400).json({error:'Другой участник должен подтвердить результат'});if(m.winner!==winner)return res.status(409).json({error:'Результаты не совпали. Нужен разбор администратором.'});
+const teamA=JSON.parse(m.team_a),teamB=JSON.parse(m.team_b);const winners=winner==='A'?teamA:winner==='B'?teamB:[];const losers=winner==='A'?teamB:winner==='B'?teamA:[];const K=32;const avgA=teamA.reduce((s,p)=>s+esportsStats(p.id).rating,0)/2;const avgB=teamB.reduce((s,p)=>s+esportsStats(p.id).rating,0)/2;const expectedA=1/(1+Math.pow(10,(avgB-avgA)/400));const actualA=winner==='A'?1:winner==='B'?0:.5;const delta=Math.round(K*(actualA-expectedA));db.transaction(()=>{for(const p of teamA.concat(teamB)){db.prepare('INSERT OR IGNORE INTO esports_stats(user_id) VALUES(?)').run(p.id);const isA=teamA.some(x=>x.id===p.id);const won=(winner==='A'&&isA)||(winner==='B'&&!isA);const draw=winner==='draw';db.prepare('UPDATE esports_stats SET rating=MAX(0,rating+?),wins=wins+?,losses=losses+?,draws=draws+?,matches=matches+1 WHERE user_id=?').run(draw?0:(isA?delta:-delta),won?1:0,(!won&&!draw)?1:0,draw?1:0,p.id);}db.prepare("UPDATE esports_matches SET status='finished',confirmed_by=?,finished_at=strftime('%s','now') WHERE id=?").run(u.id,m.id);})();res.json({success:true,confirmed:true,message:'Матч подтверждён. Рейтинг обновлён.'});});
+app.post('/api/esports/tournament/create',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;if(!['creator','admin'].includes(u.role))return res.status(403).json({error:'Только администратор может создавать турниры'});const name=String(req.body?.name||'').trim().slice(0,50);const max=Math.max(4,Math.min(32,Number(req.body?.maxTeams)||8));if(name.length<3)return res.status(400).json({error:'Название слишком короткое'});const x=db.prepare('INSERT INTO esports_tournaments(name,max_teams,created_by) VALUES(?,?,?)').run(name,max,u.id);res.json({success:true,id:x.lastInsertRowid});});
+app.get('/api/esports/tournaments',(req,res)=>res.json({tournaments:db.prepare(`SELECT t.*, (SELECT COUNT(*) FROM esports_tournament_teams x WHERE x.tournament_id=t.id) team_count FROM esports_tournaments t ORDER BY t.id DESC LIMIT 30`).all()}));
+app.post('/api/esports/tournament/join',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const t=esportsTeamFor(u.id);if(!t)return res.status(400).json({error:'Сначала создай или найди команду'});if(t.captain_id!==u.id)return res.status(403).json({error:'Зарегистрировать команду может капитан'});const tour=db.prepare("SELECT * FROM esports_tournaments WHERE id=? AND status='registration'").get(Number(req.body?.tournamentId));if(!tour)return res.status(404).json({error:'Регистрация закрыта'});const n=db.prepare('SELECT COUNT(*) n FROM esports_tournament_teams WHERE tournament_id=?').get(tour.id).n;if(n>=tour.max_teams)return res.status(400).json({error:'Турнир заполнен'});try{db.prepare('INSERT INTO esports_tournament_teams(tournament_id,team_id) VALUES(?,?)').run(tour.id,t.id);res.json({success:true});}catch{res.status(400).json({error:'Команда уже зарегистрирована'});}});
+
+// Получить баланс, купленное и выбранное оружие.
+app.get('/api/shop/weapons', (req, res) => {
+  const user = readAuthUser(req, res);
+  if (!user) return;
+
+  res.json({
+    weapons: WEAPON_PRICES,
+    user: {
+      crystals: user.crystals,
+      owned_weapons: user.owned_weapons,
+      equipped_weapon: user.equipped_weapon
+    }
+  });
+});
+
+// Купить оружие. Цена берётся только из серверного каталога.
+app.post('/api/shop/buy', (req, res) => {
+  const user = readAuthUser(req, res);
+  if (!user) return;
+
+  const { weaponId } = req.body || {};
+  const price = WEAPON_PRICES[weaponId];
+  if (!price) return res.status(400).json({ error: 'Неизвестное оружие' });
+
+  try {
+    const result = purchaseWeapon(user.id, weaponId, price);
+    if (result.error) return res.status(400).json(result);
+    return res.json({
+      success: true,
+      message: 'Оружие куплено и экипировано!',
+      user: result.user
+    });
+  } catch (error) {
+    console.error('Ошибка покупки оружия:', error);
+    return res.status(500).json({ error: 'Не удалось купить оружие' });
+  }
+});
+
+// Выбрать уже купленное оружие.
+app.post('/api/shop/equip', (req, res) => {
+  const user = readAuthUser(req, res);
+  if (!user) return;
+
+  const { weaponId } = req.body || {};
+  if (!Object.prototype.hasOwnProperty.call(WEAPON_PRICES, weaponId)) {
+    return res.status(400).json({ error: 'Неизвестное оружие' });
+  }
+
+  try {
+    const result = equipWeapon(user.id, weaponId);
+    if (result.error) return res.status(400).json(result);
+    return res.json({
+      success: true,
+      message: 'Оружие экипировано!',
+      user: result.user
+    });
+  } catch (error) {
+    console.error('Ошибка выбора оружия:', error);
+    return res.status(500).json({ error: 'Не удалось выбрать оружие' });
+  }
+});
+
+// ===== NEON ULTRA 5.15: ПРОФИЛЬ, СКИНЫ, ПРОПУСК, РЕЙТИНГ =====
+function sendLeaderboard(req, res) {
+  try {
+    const rows = leaderboard();
+    return res.json({ leaderboard: Array.isArray(rows) ? rows : [] });
+  } catch (error) {
+    console.error('Ошибка таблицы лидеров:', error);
+    return res.status(500).json({ error: 'Не удалось загрузить таблицу лидеров' });
+  }
+}
+app.get('/api/stats/leaderboard', sendLeaderboard);
+// Совместимость со старым адресом API.
+app.get('/api/leaderboard', sendLeaderboard);
+app.get('/api/battlepass', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  res.json({ xp: user.xp, level: user.level, claims: user.pass_claims, tiers: PASS_TIERS, daily: { kills: user.daily_kills, waves: user.daily_waves, score: user.daily_score, date: user.daily_date } });
+});
+app.post('/api/battlepass/claim', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  const result = claimPass(user.id, req.body?.tierId); if (result.error) return res.status(400).json(result);
+  res.json({ success: true, user: result.user, message: result.message });
+});
+app.get('/api/skins', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  res.json({ skins: SKINS, user: { crystals: user.crystals, skin: user.skin, owned_skins: user.owned_skins } });
+});
+app.post('/api/skins/buy', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  const result = buySkin(user.id, req.body?.skinId); if (result.error) return res.status(400).json(result);
+  res.json({ success: true, user: result.user });
+});
+app.post('/api/skins/equip', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  const result = equipSkin(user.id, req.body?.skinId); if (result.error) return res.status(400).json(result);
+  res.json({ success: true, user: result.user });
+});
+app.post('/api/easteregg', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  if (req.body?.code !== 'NEON777') return res.status(400).json({ error: 'Неверный код' });
+  const result = unlockEasterEgg(user.id); res.json(result);
+});
+
+// ===== SOCKET.IO =====
+const ROLES = { player: 0, helper: 1, moderator: 2, admin: 3, creator: 4 };
+const ROLE_COLORS = { player: '#00ffff', helper: '#00ff88', moderator: '#ffaa00', admin: '#ff0055', creator: '#ff00ff' };
+const rooms = {};
+const liveMatches = {};
+
+io.use((socket, next) => {
+  const token = socket.handshake.auth.token;
+  if (!token) return next(new Error('Нет токена'));
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const user = getUserById(decoded.id);
+    if (!user) return next(new Error('Пользователь не найден'));
+    socket.user = user;
+    next();
+  } catch { next(new Error('Неверный токен')); }
+});
+
+
+io.on('connection', (socket) => {
+  socket.on('esports_queue_join', () => {
+    if(esportsQueue.some(x=>x.userId===socket.user.id))return socket.emit('esports_queue_status',{queued:true});
+    const team=esportsTeamFor(socket.user.id);if(!team)return socket.emit('esports_queue_error','Для рейтингового 2v2 нужна команда из двух игроков.');
+    const members=db.prepare('SELECT u.id,u.username FROM esports_team_members m JOIN users u ON u.id=m.user_id WHERE m.team_id=?').all(team.id);
+    if(members.length!==2)return socket.emit('esports_queue_error','В команде должно быть ровно два игрока.');
+    if(members.some(p=>!io.sockets.sockets.get(socket.id)||p.id!==socket.user.id) && !members.some(p=>[...io.sockets.sockets.values()].some(s=>s.user?.id===p.id)))return socket.emit('esports_queue_error','Оба игрока команды должны быть онлайн.');
+    esportsQueue.push({userId:socket.user.id,teamId:team.id,team:{id:team.id,name:team.name,tag:team.tag},members, socketId:socket.id, rating:esportsStats(socket.user.id).rating, at:Date.now()});
+    socket.emit('esports_queue_status',{queued:true,position:esportsQueue.length});
+    if(esportsQueue.length>=2){const a=esportsQueue.shift(),b=esportsQueue.shift();const code='ES'+Math.random().toString(36).slice(2,8).toUpperCase();const players=a.members.concat(b.members);const teamA=a.members.map(p=>({id:p.id,username:p.username}));const teamB=b.members.map(p=>({id:p.id,username:p.username}));db.prepare("INSERT INTO esports_matches(code,status,team_a,team_b,players_json) VALUES(?,?,?,?,?)").run(code,'playing',JSON.stringify(teamA),JSON.stringify(teamB),JSON.stringify(players));liveMatches[code]={players:[],positions:{}};for(const q of [a,b]){for(const member of q.members){for(const s of io.sockets.sockets.values()){if(s.user?.id===member.id){const team=q===a?'NEON':'CYBER';s.join(code);liveMatches[code].players.push({id:s.id,userId:s.user.id,name:s.user.username,team});s.emit('esports_match_found',{code,teamA,teamB,map:'cybercity',format:'2v2',yourTeam:q===a?'A':'B'});}}}}}
+  });
+  socket.on('esports_queue_leave',()=>{for(let i=esportsQueue.length-1;i>=0;i--)if(esportsQueue[i].userId===socket.user.id)esportsQueue.splice(i,1);socket.emit('esports_queue_status',{queued:false});});
+
+  socket.on('create_room', () => {
+    const roomId = Math.random().toString(36).substring(2, 8).toUpperCase();
+    rooms[roomId] = { players: [{ id: socket.id, user: socket.user, mutedUntil: 0, team: 'NEON' }], messages: [], started: false };
+    socket.join(roomId);
+    socket.roomId = roomId;
+    socket.emit('room_created', { roomId });
+    io.to(roomId).emit('players_update', getPlayersList(roomId));
+  });
+
+  socket.on('join_room', ({ roomId }) => {
+    const room = rooms[roomId];
+    if (!room) return socket.emit('error_msg', 'Комната не найдена');
+    if (room.players.length >= 6) return socket.emit('error_msg', 'Комната полна (макс 6)');
+    room.players.push({ id: socket.id, user: socket.user, mutedUntil: 0, team: room.players.filter(p=>p.team==='CYBER').length <= room.players.filter(p=>p.team==='NEON').length ? 'CYBER' : 'NEON' });
+    socket.join(roomId);
+    socket.roomId = roomId;
+    socket.emit('room_joined', { roomId, messages: room.messages.slice(-20) });
+    io.to(roomId).emit('players_update', getPlayersList(roomId));
+  });
+
+  socket.on('start_game', ({ roomId }) => {
+    const room = rooms[roomId];
+    if (!room) return;
+    const player = room.players.find(p => p.id === socket.id);
+    if (player && (player.user.role === 'creator' || player.user.role === 'admin' || room.players[0].id === socket.id)) {
+      io.to(roomId).emit('game_start');
+    } else {
+      socket.emit('error_msg', 'Только создатель может начать игру');
+    }
+  });
+
+  socket.on('player_update', ({ roomId, data }) => {
+    if(!data || !roomId) return;
+    const live=liveMatches[roomId];
+    if(live){const member=live.players.find(p=>p.id===socket.id);if(!member)return;const state={...data,id:socket.id,name:member.name,team:member.team};live.positions[socket.id]=state;socket.to(roomId).emit('opponent_update',state);return;}
+    const room=rooms[roomId];if(!room)return;const member=room.players.find(p=>p.id===socket.id);if(!member)return;socket.to(roomId).emit('opponent_update',{...data,id:socket.id,name:socket.user.username,team:member.team});
+  });
+  socket.on('spectate_match',({roomId})=>{
+    const code=String(roomId||'').trim().toUpperCase();const live=liveMatches[code];
+    if(!live||!live.players.length)return socket.emit('spectator_error','Матч не найден или уже завершён');
+    socket.join(code);socket.spectatingRoom=code;
+    const players=live.players.map(p=>live.positions[p.id]||{id:p.id,name:p.name,team:p.team});
+    socket.emit('spectator_joined',{roomId:code,players});
+  });
+  socket.on('spectate_leave',({roomId})=>{const code=String(roomId||socket.spectatingRoom||'').trim().toUpperCase();if(code)socket.leave(code);socket.spectatingRoom=null;});
+  socket.on('shoot', ({ roomId, bullet }) => { socket.to(roomId).emit('opponent_shoot', bullet); });
+
+  socket.on('chat_message', ({ text }) => {
+    const room = rooms[socket.roomId];
+    if (!room) return;
+    const player = room.players.find(p => p.id === socket.id);
+    if (!player || player.mutedUntil > Date.now()) return socket.emit('error_msg', 'Ты замьючен');
+    if (!text || text.length > 200) return;
+
+    if (text.startsWith('/')) {
+      const args = text.slice(1).split(' ');
+      const cmd = args[0].toLowerCase();
+      const targetName = args[1];
+      const value = args[2];
+      const target = room.players.find(p => p.user.username.toLowerCase() === (targetName || '').toLowerCase());
+      
+      const myRole = socket.user.role;
+      const isAdmin = myRole === 'creator' || myRole === 'admin';
+      const isMod = isAdmin || myRole === 'moderator';
+
+      if (cmd === 'kick') {
+        if (!isMod) return socket.emit('error_msg', 'Нет прав (нужен Модер+)');
+        if (!target) return socket.emit('error_msg', 'Игрок не найден');
+        io.to(target.id).emit('kicked');
+        room.players = room.players.filter(p => p.id !== target.id);
+        io.to(socket.roomId).emit('players_update', getPlayersList(socket.roomId));
+      }
+      else if (cmd === 'mute') {
+        if (!isMod) return socket.emit('error_msg', 'Нет прав (нужен Модер+)');
+        if (!target) return socket.emit('error_msg', 'Игрок не найден');
+        target.mutedUntil = Date.now() + 5 * 60 * 1000;
+        io.to(socket.roomId).emit('players_update', getPlayersList(socket.roomId));
+      }
+      else if (cmd === 'role') {
+        if (!isAdmin) return socket.emit('error_msg', 'Нет прав (нужен Админ+)');
+        if (!target) return socket.emit('error_msg', 'Игрок не найден');
+        const validRoles = ['player', 'helper', 'moderator', 'admin'];
+        if (myRole === 'creator') validRoles.push('creator');
+        if (!validRoles.includes(value)) return socket.emit('error_msg', 'Неверная роль');
+        setUserRole(target.user.id, value);
+        target.user.role = value;
+        io.to(socket.roomId).emit('players_update', getPlayersList(socket.roomId));
+      }
+      else if (cmd === 'createpromo') {
+        if (myRole !== 'creator') return socket.emit('error_msg', 'Только Создатель может создавать промокоды');
+        const amount = parseInt(args[1]);
+        if (isNaN(amount) || amount <= 0) return socket.emit('error_msg', 'Укажи количество кристаллов: /createpromo 20');
+        const code = 'PROMO-' + Math.random().toString(36).substring(2, 6).toUpperCase() + '-' + amount;
+        if (createPromo(code, amount, socket.user.id)) {
+          socket.emit('chat_message', { name: 'СИСТЕМА', role: 'creator', color: '#ffd700', text: '✅ Промокод создан: /code ' + code + ' (дает ' + amount + ' 💎)', time: Date.now() });
+        } else {
+          socket.emit('error_msg', 'Ошибка при создании промокода');
+        }
+      }
+      else if (cmd === 'code') {
+        const promoCode = args[1];
+        if (!promoCode) return socket.emit('error_msg', 'Используй: /code PROMO-XXXX');
+        const result = usePromo(socket.user.id, promoCode);
+        if (result.error) {
+          socket.emit('error_msg', result.error);
+        } else {
+          socket.user.crystals = (socket.user.crystals || 0) + result.crystals;
+          socket.emit('update_crystals', socket.user.crystals);
+          socket.emit('chat_message', { name: 'СИСТЕМА', role: 'admin', color: '#ffd700', text: '🎉 Промокод активирован! +' + result.crystals + ' 💎', time: Date.now() });
+        }
+      }
+      else if (cmd === 'deletecode') {
+        if (myRole !== 'creator') return socket.emit('error_msg', 'Только Создатель может удалять промокоды');
+        const codeToDelete = args[1];
+        if (!codeToDelete) return socket.emit('error_msg', 'Укажи код: /deletecode PROMO-XXXX');
+        const result = deletePromo(codeToDelete);
+        if (result.error) {
+          socket.emit('error_msg', result.error);
+        } else {
+          socket.emit('chat_message', { name: 'СИСТЕМА', role: 'creator', color: '#ff0000', text: '🗑 Промокод ' + codeToDelete + ' успешно удален!', time: Date.now() });
+        }
+      }
+      else {
+        socket.emit('error_msg', 'Неизвестная команда. Доступно: /kick, /mute, /role, /createpromo, /code, /deletecode');
+      }
+      return;
+    }
+
+    const msg = { name: socket.user.username, role: socket.user.role, color: ROLE_COLORS[socket.user.role], text, time: Date.now() };
+    room.messages.push(msg);
+    if (room.messages.length > 100) room.messages.shift();
+    io.to(socket.roomId).emit('chat_message', msg);
+  });
+
+  socket.on('disconnect', () => {
+    for(let i=esportsQueue.length-1;i>=0;i--) if(esportsQueue[i].userId===socket.user.id) esportsQueue.splice(i,1);
+    for(const code of Object.keys(liveMatches)){const live=liveMatches[code];live.players=live.players.filter(p=>p.id!==socket.id);delete live.positions[socket.id];if(!live.players.length)delete liveMatches[code];else io.to(code).emit('spectator_players_update',live.players.map(p=>live.positions[p.id]||{id:p.id,name:p.name,team:p.team}));}
+    const room = rooms[socket.roomId];
+    if (!room) return;
+    room.players = room.players.filter(p => p.id !== socket.id);
+    if (room.players.length === 0) delete rooms[socket.roomId];
+    else io.to(socket.roomId).emit('players_update', getPlayersList(socket.roomId));
+  });
+});
+
+function getPlayersList(roomId) {
+  const room = rooms[roomId];
+  if (!room) return [];
+  return room.players.map(p => ({ id: p.id, name: p.user.username, role: p.user.role, color: ROLE_COLORS[p.user.role], team: p.team || 'NEON', muted: p.mutedUntil > Date.now() }));
+}
+
+const PORT = process.env.PORT || 10000;
+http.listen(PORT, '0.0.0.0', () => console.log('Сервер на порту', PORT));
