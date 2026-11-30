@@ -18,7 +18,11 @@ const WEAPON_PRICES = {
   minigun: 1000,
   plasmacutter: 1200,
   ioncannon: 1600,
-  voidreaper: 2200
+  voidreaper: 2200,
+  arcpulse: 420, novaburst: 560, cryowave: 620, prismray: 740,
+  sunflare: 880, shadowbyte: 960, stormcall: 1080, echoblaster: 1160,
+  starfall: 1280, fluxdriver: 1380, auroracore: 1480, meteorix: 1720,
+  quantumarc: 1950, lumenrift: 1850
 };
 app.use(express.json());
 
