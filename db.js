@@ -30,6 +30,8 @@ addColumn('easteregg_found', `ALTER TABLE users ADD COLUMN easteregg_found INTEG
 addColumn('armor_inventory', `ALTER TABLE users ADD COLUMN armor_inventory TEXT NOT NULL DEFAULT '[1]'`);
 addColumn('equipped_armor', `ALTER TABLE users ADD COLUMN equipped_armor INTEGER NOT NULL DEFAULT 1`);
 addColumn('raid_stash', `ALTER TABLE users ADD COLUMN raid_stash TEXT NOT NULL DEFAULT '[]'`);
+addColumn('gold', `ALTER TABLE users ADD COLUMN gold INTEGER NOT NULL DEFAULT 0`);
+db.exec(`CREATE TABLE IF NOT EXISTS gold_promocodes (code TEXT PRIMARY KEY, gold INTEGER NOT NULL, creator_id INTEGER NOT NULL, created_at INTEGER DEFAULT (strftime('%s','now'))); CREATE TABLE IF NOT EXISTS user_gold_promos (user_id INTEGER NOT NULL, code TEXT NOT NULL, PRIMARY KEY(user_id,code)); CREATE TABLE IF NOT EXISTS boss_gold_claims (user_id INTEGER PRIMARY KEY, claimed_at INTEGER NOT NULL);`);
 db.exec(`CREATE TABLE IF NOT EXISTS raid_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,map_id TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active',loot_json TEXT NOT NULL DEFAULT '[]',started_at INTEGER DEFAULT (strftime('%s','now')),finished_at INTEGER); CREATE INDEX IF NOT EXISTS idx_raid_sessions_user ON raid_sessions(user_id,status);`);
 function safeJson(v, fallback) { try { const x=JSON.parse(v||''); return Array.isArray(x)?x:fallback; } catch { return fallback; } }
 function publicUser(row) {
@@ -38,7 +40,7 @@ function publicUser(row) {
   owned_weapons:safeJson(row.owned_weapons,['pistol']), equipped_weapon:row.equipped_weapon||'pistol', xp:row.xp||0, level:row.level||1,
   total_kills:row.total_kills||0, total_score:row.total_score||0, skin:row.skin||'cyan', owned_skins:safeJson(row.owned_skins,['cyan']),
   pass_claims:safeJson(row.pass_claims,[]), daily_date:row.daily_date||'', daily_kills:row.daily_kills||0, daily_waves:row.daily_waves||0,
-  daily_score:row.daily_score||0, easteregg_found:!!row.easteregg_found, armor_inventory:safeJson(row.armor_inventory,'[1]'), equipped_armor:row.equipped_armor||1, raid_stash:safeJson(row.raid_stash,[]) };
+  daily_score:row.daily_score||0, easteregg_found:!!row.easteregg_found, gold:row.gold||0, armor_inventory:safeJson(row.armor_inventory,'[1]'), equipped_armor:row.equipped_armor||1, raid_stash:safeJson(row.raid_stash,[]) };
 }
 function ensureCreator(){ if(!db.prepare('SELECT id FROM users WHERE role=?').get('creator')) { const hash=bcrypt.hashSync('CREATOR_PASSWORD_123',10); db.prepare('INSERT INTO users(username,password,role) VALUES(?,?,?)').run('creator',hash,'creator'); console.log('Создан аккаунт creator'); } }
 ensureCreator();
@@ -95,4 +97,7 @@ CREATE TABLE IF NOT EXISTS esports_tournament_teams (
 `);
 function ensureEsportsUser(userId){db.prepare('INSERT OR IGNORE INTO esports_stats(user_id) VALUES(?)').run(userId);}
 
-module.exports={ensureEsportsUser,db,registerUser,loginUser,getUserById,setUserRole,createPromo,usePromo,deletePromo,purchaseWeapon,equipWeapon,buySkin,equipSkin,recordRun,claimPass,unlockEasterEgg,leaderboard,PASS_TIERS,SKINS};
+function createGoldPromo(code,gold,creatorId){if(!/^[A-Z0-9-]{4,40}$/.test(String(code))||!Number.isSafeInteger(gold)||gold<1||gold>100000)return false;try{db.prepare('INSERT INTO gold_promocodes(code,gold,creator_id) VALUES(?,?,?)').run(code,gold,creatorId);return true;}catch{return false;}}
+function useGoldPromo(userId,code){const p=db.prepare('SELECT * FROM gold_promocodes WHERE code=?').get(String(code||'').toUpperCase());if(!p)return{error:'GOLD-промокод не найден'};if(db.prepare('SELECT 1 FROM user_gold_promos WHERE user_id=? AND code=?').get(userId,p.code))return{error:'Ты уже активировал этот GOLD-промокод'};return db.transaction(()=>{db.prepare('INSERT INTO user_gold_promos(user_id,code) VALUES(?,?)').run(userId,p.code);db.prepare('UPDATE users SET gold=gold+? WHERE id=?').run(p.gold,userId);return{success:true,gold:p.gold,user:getUserById(userId)};})();}
+function awardBossGold(userId){const now=Math.floor(Date.now()/1000);const previous=db.prepare('SELECT claimed_at FROM boss_gold_claims WHERE user_id=?').get(userId);if(previous&&now-previous.claimed_at<600)return{error:'Награда за босса уже получена. Попробуй позже.'};const amount=1+Math.floor(Math.random()*5);db.transaction(()=>{db.prepare('INSERT INTO boss_gold_claims(user_id,claimed_at) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET claimed_at=excluded.claimed_at').run(userId,now);db.prepare('UPDATE users SET gold=gold+? WHERE id=?').run(amount,userId);})();return{success:true,earned:amount,gold:getUserById(userId).gold};}
+module.exports={ensureEsportsUser,db,registerUser,createGoldPromo,useGoldPromo,awardBossGold,loginUser,getUserById,setUserRole,createPromo,usePromo,deletePromo,purchaseWeapon,equipWeapon,buySkin,equipSkin,recordRun,claimPass,unlockEasterEgg,leaderboard,PASS_TIERS,SKINS};

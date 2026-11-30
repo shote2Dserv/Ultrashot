@@ -3,7 +3,7 @@ const app = express();
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
-const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
+const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, createGoldPromo, useGoldPromo, awardBossGold, db } = require('./db');
 
 const JWT_SECRET = 'neon_shooter_secret_2024';
 
@@ -87,6 +87,11 @@ app.post('/api/activate_promo', (req, res) => {
     res.json({ success: true, crystals: result.crystals, newBalance: user.crystals });
   } catch { res.status(401).json({ error: 'Ошибка' }); }
 });
+
+// ===== GOLD: промокоды и награда за босса =====
+app.post('/api/gold/activate-promo',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const result=useGoldPromo(u.id,req.body?.code);if(result.error)return res.status(400).json(result);res.json({success:true,earned:result.gold,gold:result.user.gold});});
+app.post('/api/gold/boss-reward',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;const result=awardBossGold(u.id);if(result.error)return res.status(429).json(result);res.json(result);});
+app.post('/api/admin/gold-promo',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;if(!['creator','admin'].includes(u.role))return res.status(403).json({error:'Нет прав'});const amount=Number(req.body?.amount);if(!Number.isSafeInteger(amount)||amount<1||amount>100000)return res.status(400).json({error:'Количество GOLD: от 1 до 100000'});const code='GOLD-'+Math.random().toString(36).slice(2,7).toUpperCase();if(!createGoldPromo(code,amount,u.id))return res.status(500).json({error:'Не удалось создать промокод'});res.json({success:true,code,gold:amount});});
 
 // Админские API
 app.post('/api/admin/crystals', (req, res) => {
