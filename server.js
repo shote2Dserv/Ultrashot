@@ -3,7 +3,7 @@ const app = express();
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
-const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
+const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
 
 const JWT_SECRET = 'neon_shooter_secret_2024';
 
@@ -187,6 +187,17 @@ app.post('/api/gold/boss-reward',(req,res)=>{
   if(result.error)return res.status(429).json(result);
   res.json(result);
 });
+
+
+// ===== GOLD STORE: catalogue, inventory, purchases and crates =====
+app.get('/api/gold-shop',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;res.json(getGoldShop(user.id));});
+app.post('/api/gold-shop/buy',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=buyGoldShopItem(user.id,String(req.body?.itemId||''));if(result.error)return res.status(400).json(result);res.json(result);});
+app.post('/api/gold-shop/equip',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=equipGoldShopItem(user.id,String(req.body?.itemId||''));if(result.error)return res.status(400).json(result);res.json(result);});
+app.post('/api/gold-shop/open-crate',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=openGoldCrate(user.id,String(req.body?.crateId||''));if(result.error)return res.status(400).json(result);res.json(result);});
+app.post('/api/admin/shop/add',(req,res)=>{const admin=readAuthUser(req,res);if(!admin)return;if(!['creator','admin'].includes(admin.role))return res.status(403).json({error:'Нет прав'});const result=adminAddShopItem(req.body||{});if(result.error)return res.status(400).json(result);res.json(result);});
+app.post('/api/admin/shop/remove',(req,res)=>{const admin=readAuthUser(req,res);if(!admin)return;if(!['creator','admin'].includes(admin.role))return res.status(403).json({error:'Нет прав'});const result=adminRemoveShopItem(req.body?.id);if(result.error)return res.status(404).json(result);res.json(result);});
+app.post('/api/admin/shop/price',(req,res)=>{const admin=readAuthUser(req,res);if(!admin)return;if(!['creator','admin'].includes(admin.role))return res.status(403).json({error:'Нет прав'});const result=adminSetShopPrice(req.body?.id,Number(req.body?.price));if(result.error)return res.status(400).json(result);res.json(result);});
+app.post('/api/admin/shop/list',(req,res)=>{const admin=readAuthUser(req,res);if(!admin)return;if(!['creator','admin'].includes(admin.role))return res.status(403).json({error:'Нет прав'});res.json({items:db.prepare('SELECT id,name,category,price,rarity,active FROM shop_items ORDER BY active DESC,price').all()});});
 
 // ===== МАГАЗИН ОРУЖИЯ =====
 // Поддерживает токен как в Authorization: Bearer ... так и в req.body.token.
