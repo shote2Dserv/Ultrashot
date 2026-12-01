@@ -3,6 +3,9 @@ const app = express();
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
+const os = require('os');
+const path = require('path');
+const fs = require('fs');
 const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
 
 const JWT_SECRET = 'neon_shooter_secret_2024';
@@ -225,6 +228,32 @@ function readAuthUser(req, res) {
     return null;
   }
 }
+
+// Скачать резервную копию SQLite может только владелец проекта (creator).
+// Используется штатный backup API SQLite, чтобы не копировать открытую БД напрямую.
+app.get('/api/admin/database/export', async (req, res) => {
+  const admin = readAuthUser(req, res);
+  if (!admin) return;
+  if (admin.role !== 'creator') {
+    return res.status(403).json({ error: 'Скачивание базы доступно только создателю проекта' });
+  }
+
+  const backupPath = path.join(os.tmpdir(), `neon-ultra-backup-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
+  try {
+    await db.backup(backupPath);
+    res.download(backupPath, 'game.db', (error) => {
+      fs.promises.unlink(backupPath).catch(() => {});
+      if (error && !res.headersSent) {
+        console.error('Ошибка скачивания резервной копии БД:', error);
+        res.status(500).json({ error: 'Не удалось скачать резервную копию базы' });
+      }
+    });
+  } catch (error) {
+    fs.promises.unlink(backupPath).catch(() => {});
+    console.error('Ошибка создания резервной копии БД:', error);
+    if (!res.headersSent) res.status(500).json({ error: 'Не удалось создать резервную копию базы' });
+  }
+});
 
 
 
