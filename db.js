@@ -247,6 +247,25 @@ CREATE TABLE IF NOT EXISTS esports_tournament_teams (
  tournament_id INTEGER NOT NULL, team_id INTEGER NOT NULL, PRIMARY KEY(tournament_id,team_id)
 );
 `);
+
+// ===== DUEL RANKED 1v1 =====
+db.exec(`
+CREATE TABLE IF NOT EXISTS duel_stats (
+ user_id INTEGER PRIMARY KEY, rating INTEGER NOT NULL DEFAULT 1000,
+ wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0,
+ matches INTEGER NOT NULL DEFAULT 0,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS duel_matches (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE,
+ player_a INTEGER NOT NULL, player_b INTEGER NOT NULL,
+ status TEXT NOT NULL DEFAULT 'playing', reported_winner INTEGER,
+ reported_by INTEGER, confirmed_by INTEGER,
+ created_at INTEGER DEFAULT (strftime('%s','now')),
+ finished_at INTEGER
+);
+`);
+
 function ensureEsportsUser(userId){db.prepare('INSERT OR IGNORE INTO esports_stats(user_id) VALUES(?)').run(userId);}
 
 module.exports={ensureEsportsUser,db,registerUser,loginUser,getUserById,setUserRole,createPromo,usePromo,deletePromo,createGoldPromo,listGoldPromos,getGoldPromo,deleteGoldPromo,useGoldPromo,awardBossGold,purchaseWeapon,equipWeapon,buySkin,equipSkin,recordRun,claimPass,unlockEasterEgg,leaderboard,PASS_TIERS,SKINS,getGoldShop,buyGoldShopItem,equipGoldShopItem,openGoldCrate,adminAddShopItem,adminRemoveShopItem,adminSetShopPrice};

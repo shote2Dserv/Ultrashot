@@ -3,9 +3,6 @@ const app = express();
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
-const os = require('os');
-const path = require('path');
-const fs = require('fs');
 const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
 
 const JWT_SECRET = 'neon_shooter_secret_2024';
@@ -25,7 +22,9 @@ const WEAPON_PRICES = {
   arcpulse: 420, novaburst: 560, cryowave: 620, prismray: 740,
   sunflare: 880, shadowbyte: 960, stormcall: 1080, echoblaster: 1160,
   starfall: 1280, fluxdriver: 1380, auroracore: 1480, meteorix: 1720,
-  quantumarc: 1950, lumenrift: 1850
+  quantumarc: 1950, lumenrift: 1850,
+  // Секретное оружие: нельзя купить, но можно экипировать после пасхалки.
+  ghostprotocol: 0
 };
 app.use(express.json());
 
@@ -229,32 +228,6 @@ function readAuthUser(req, res) {
   }
 }
 
-// Скачать резервную копию SQLite может только владелец проекта (creator).
-// Используется штатный backup API SQLite, чтобы не копировать открытую БД напрямую.
-app.get('/api/admin/database/export', async (req, res) => {
-  const admin = readAuthUser(req, res);
-  if (!admin) return;
-  if (admin.role !== 'creator') {
-    return res.status(403).json({ error: 'Скачивание базы доступно только создателю проекта' });
-  }
-
-  const backupPath = path.join(os.tmpdir(), `neon-ultra-backup-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
-  try {
-    await db.backup(backupPath);
-    res.download(backupPath, 'game.db', (error) => {
-      fs.promises.unlink(backupPath).catch(() => {});
-      if (error && !res.headersSent) {
-        console.error('Ошибка скачивания резервной копии БД:', error);
-        res.status(500).json({ error: 'Не удалось скачать резервную копию базы' });
-      }
-    });
-  } catch (error) {
-    fs.promises.unlink(backupPath).catch(() => {});
-    console.error('Ошибка создания резервной копии БД:', error);
-    if (!res.headersSent) res.status(500).json({ error: 'Не удалось создать резервную копию базы' });
-  }
-});
-
 
 
 // ===== FROST RAID: СКЛАД, БРОНЯ, ДОПУСК И ПОТЕРИ =====
@@ -317,7 +290,7 @@ app.post('/api/shop/buy', (req, res) => {
 
   const { weaponId } = req.body || {};
   const price = WEAPON_PRICES[weaponId];
-  if (!price) return res.status(400).json({ error: 'Неизвестное оружие' });
+  if (price == null || price === 0) return res.status(400).json({ error: weaponId === 'ghostprotocol' ? 'Это секретное оружие нельзя купить — сначала открой пасхалку' : 'Неизвестное оружие' });
 
   try {
     const result = purchaseWeapon(user.id, weaponId, price);
@@ -405,6 +378,37 @@ const ROLE_COLORS = { player: '#00ffff', helper: '#00ff88', moderator: '#ffaa00'
 const rooms = {};
 const liveMatches = {};
 
+// ===== DUEL RANKED 1v1 =====
+const duelQueue = [];
+const duelInvites = new Map();
+function duelStats(userId) {
+  db.prepare('INSERT OR IGNORE INTO duel_stats(user_id) VALUES(?)').run(userId);
+  return db.prepare('SELECT rating,wins,losses,matches FROM duel_stats WHERE user_id=?').get(userId);
+}
+function onlineSocketByUsername(name) {
+  const target = String(name || '').trim().toLowerCase();
+  return [...io.sockets.sockets.values()].find(s => s.user && s.user.username.toLowerCase() === target);
+}
+function createDuelMatch(aSocket, bSocket, isRanked=true) {
+  const code = 'D' + Math.random().toString(36).slice(2,7).toUpperCase();
+  const a = {id:aSocket.id,userId:aSocket.user.id,name:aSocket.user.username,team:'NEON'};
+  const b = {id:bSocket.id,userId:bSocket.user.id,name:bSocket.user.username,team:'CYBER'};
+  aSocket.join(code); bSocket.join(code);
+  aSocket.roomId = code; bSocket.roomId = code;
+  liveMatches[code] = {players:[a,b],positions:{},duel:true,ranked:isRanked};
+  if (isRanked) db.prepare('INSERT INTO duel_matches(code,player_a,player_b,status) VALUES(?,?,?,?)').run(code,a.userId,b.userId,'playing');
+  for (const [sock,side] of [[aSocket,'A'],[bSocket,'B']]) {
+    sock.emit('duel_match_found',{code,opponent:side==='A'?b.name:a.name,ranked:isRanked,yourSide:side});
+  }
+}
+function startDuelGame(socket, targetSocket, ranked=true) {
+  if (!targetSocket || targetSocket.id===socket.id) return socket.emit('duel_error','Нельзя сыграть с самим собой.');
+  createDuelMatch(socket,targetSocket,ranked);
+}
+app.get('/api/duels/profile',(req,res)=>{const u=readAuthUser(req,res);if(!u)return;res.json({stats:duelStats(u.id)});});
+app.get('/api/duels/leaderboard',(req,res)=>{const rows=db.prepare(`SELECT u.username,s.rating,s.wins,s.losses,s.matches FROM duel_stats s JOIN users u ON u.id=s.user_id ORDER BY s.rating DESC,s.wins DESC LIMIT 50`).all();res.json({leaderboard:rows});});
+
+
 io.use((socket, next) => {
   const token = socket.handshake.auth.token;
   if (!token) return next(new Error('Нет токена'));
@@ -430,6 +434,24 @@ io.on('connection', (socket) => {
     if(esportsQueue.length>=2){const a=esportsQueue.shift(),b=esportsQueue.shift();const code='ES'+Math.random().toString(36).slice(2,8).toUpperCase();const players=a.members.concat(b.members);const teamA=a.members.map(p=>({id:p.id,username:p.username}));const teamB=b.members.map(p=>({id:p.id,username:p.username}));db.prepare("INSERT INTO esports_matches(code,status,team_a,team_b,players_json) VALUES(?,?,?,?,?)").run(code,'playing',JSON.stringify(teamA),JSON.stringify(teamB),JSON.stringify(players));liveMatches[code]={players:[],positions:{}};for(const q of [a,b]){for(const member of q.members){for(const s of io.sockets.sockets.values()){if(s.user?.id===member.id){const team=q===a?'NEON':'CYBER';s.join(code);liveMatches[code].players.push({id:s.id,userId:s.user.id,name:s.user.username,team});s.emit('esports_match_found',{code,teamA,teamB,map:'cybercity',format:'2v2',yourTeam:q===a?'A':'B'});}}}}}
   });
   socket.on('esports_queue_leave',()=>{for(let i=esportsQueue.length-1;i>=0;i--)if(esportsQueue[i].userId===socket.user.id)esportsQueue.splice(i,1);socket.emit('esports_queue_status',{queued:false});});
+
+  socket.on('duel_queue_join',()=>{
+    if(duelQueue.some(x=>x.userId===socket.user.id)){socket.emit('duel_queue_status',{queued:true});return;}
+    const stats=duelStats(socket.user.id);
+    const entry={userId:socket.user.id,socketId:socket.id,rating:stats.rating,at:Date.now()};
+    const opponentIndex=duelQueue.findIndex(x=>x.userId!==entry.userId && Math.abs(x.rating-entry.rating)<=500);
+    if(opponentIndex<0){duelQueue.push(entry);socket.emit('duel_queue_status',{queued:true,position:duelQueue.length});return;}
+    const opponent=duelQueue.splice(opponentIndex,1)[0];
+    const other=io.sockets.sockets.get(opponent.socketId);
+    if(!other){duelQueue.push(entry);socket.emit('duel_queue_status',{queued:true,position:duelQueue.length});return;}
+    startDuelGame(other,socket,true);
+  });
+  socket.on('duel_queue_leave',()=>{for(let i=duelQueue.length-1;i>=0;i--)if(duelQueue[i].userId===socket.user.id)duelQueue.splice(i,1);socket.emit('duel_queue_status',{queued:false});});
+  socket.on('duel_create_lobby',()=>{const code='D'+Math.random().toString(36).slice(2,7).toUpperCase();duelInvites.set(code,{ownerId:socket.user.id,ownerSocketId:socket.id,createdAt:Date.now()});socket.emit('duel_lobby_created',{code});});
+  socket.on('duel_join_lobby',({code}={})=>{const key=String(code||'').trim().toUpperCase();const lobby=duelInvites.get(key);if(!lobby||Date.now()-lobby.createdAt>15*60*1000)return socket.emit('duel_error','Лобби не найдено или истекло.');if(lobby.ownerId===socket.user.id)return socket.emit('duel_error','Нельзя войти в собственное лобби.');const owner=io.sockets.sockets.get(lobby.ownerSocketId);if(!owner)return socket.emit('duel_error','Создатель лобби отключился.');duelInvites.delete(key);startDuelGame(owner,socket,false);});
+  socket.on('duel_challenge',({username}={})=>{const target=onlineSocketByUsername(username);if(!target)return socket.emit('duel_error','Игрок не найден онлайн.');if(target.user.id===socket.user.id)return socket.emit('duel_error','Нельзя вызвать самого себя.');const inviteId='I'+Math.random().toString(36).slice(2,8).toUpperCase();duelInvites.set(inviteId,{ownerId:socket.user.id,ownerSocketId:socket.id,targetUserId:target.user.id,createdAt:Date.now(),challenge:true});target.emit('duel_invite',{inviteId,from:socket.user.username});socket.emit('duel_invite_sent',{username:target.user.username});});
+  socket.on('duel_invite_accept',({inviteId}={})=>{const invite=duelInvites.get(String(inviteId||''));if(!invite||!invite.challenge||invite.targetUserId!==socket.user.id)return socket.emit('duel_error','Приглашение недействительно.');const owner=io.sockets.sockets.get(invite.ownerSocketId);duelInvites.delete(String(inviteId));if(!owner)return socket.emit('duel_error','Игрок отключился.');startDuelGame(owner,socket,false);});
+  socket.on('duel_report_result',({code,winner}={})=>{const key=String(code||'').trim().toUpperCase();const live=liveMatches[key];if(!live||!live.duel||!live.ranked)return socket.emit('duel_error','Рейтинговый матч не найден.');if(!['A','B'].includes(winner))return socket.emit('duel_error','Некорректный результат.');const me=live.players.find(p=>p.id===socket.id);if(!me)return socket.emit('duel_error','Ты не участник матча.');const row=db.prepare("SELECT * FROM duel_matches WHERE code=? AND status='playing'").get(key);if(!row)return socket.emit('duel_error','Результат уже обработан.');const mySide=me.userId===row.player_a?'A':'B';const reportedWinner=winner==='A'?row.player_a:row.player_b;if(!row.reported_by){db.prepare('UPDATE duel_matches SET reported_winner=?,reported_by=? WHERE code=?').run(reportedWinner,me.userId,key);socket.emit('duel_result_waiting','Результат отправлен. Ждём подтверждения соперника.');return;}if(row.reported_by===me.userId)return socket.emit('duel_error','Ты уже отправил результат.');if(row.reported_winner!==reportedWinner){socket.emit('duel_error','Результаты не совпали. Обратитесь к модератору.');return;}const a=duelStats(row.player_a),b=duelStats(row.player_b);const expectedA=1/(1+Math.pow(10,(b.rating-a.rating)/400));const actualA=reportedWinner===row.player_a?1:0;const delta=Math.max(1,Math.round(32*(actualA-expectedA)));db.transaction(()=>{db.prepare('UPDATE duel_stats SET rating=MAX(0,rating+?),wins=wins+?,matches=matches+1 WHERE user_id=?').run(reportedWinner===row.player_a?delta:-delta,reportedWinner===row.player_a?1:0,row.player_a);db.prepare('UPDATE duel_stats SET rating=MAX(0,rating+?),wins=wins+?,matches=matches+1 WHERE user_id=?').run(reportedWinner===row.player_b?delta:-delta,reportedWinner===row.player_b?1:0,row.player_b);db.prepare('UPDATE duel_stats SET losses=losses+1 WHERE user_id=?').run(reportedWinner===row.player_a?row.player_b:row.player_a);db.prepare("UPDATE duel_matches SET status='finished',confirmed_by=?,finished_at=strftime('%s','now') WHERE code=?").run(me.userId,key);})();io.to(key).emit('duel_rating_updated',{message:'Результат подтверждён. Рейтинг обновлён.',a:duelStats(row.player_a),b:duelStats(row.player_b)});});
 
   socket.on('create_room', () => {
     const roomId = Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -567,6 +589,7 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     for(let i=esportsQueue.length-1;i>=0;i--) if(esportsQueue[i].userId===socket.user.id) esportsQueue.splice(i,1);
+    for(let i=duelQueue.length-1;i>=0;i--) if(duelQueue[i].userId===socket.user.id) duelQueue.splice(i,1);
     for(const code of Object.keys(liveMatches)){const live=liveMatches[code];live.players=live.players.filter(p=>p.id!==socket.id);delete live.positions[socket.id];if(!live.players.length)delete liveMatches[code];else io.to(code).emit('spectator_players_update',live.players.map(p=>live.positions[p.id]||{id:p.id,name:p.name,team:p.team}));}
     const room = rooms[socket.roomId];
     if (!room) return;

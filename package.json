@@ -1,16 +1,14 @@
-
 {
-  "name": "neon-shooter-mp",
-  "version": "1.0.0",
+  "name": "neon-ultra-duel-ranked",
+  "version": "5.16.0",
+  "description": "NEON ULTRA backend with ranked 1v1 duels",
   "main": "server.js",
-  "scripts": {
-    "start": "node server.js"
-  },
+  "scripts": {"start": "node server.js"},
   "dependencies": {
-    "express": "^4.18.2",
-    "socket.io": "^4.7.2",
-    "better-sqlite3": "^11.0.0",
     "bcryptjs": "^2.4.3",
-    "jsonwebtoken": "^9.0.2"
+    "better-sqlite3": "^11.7.0",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "socket.io": "^4.8.1"
   }
 }
