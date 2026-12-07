@@ -1,0 +1,1954 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>NEON ULTRA 5.15 — MEGA UPDATE</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #020205; font-family: 'Segoe UI', Arial, sans-serif; user-select: none; touch-action: none; }
+#game { position: fixed; inset: 0; z-index: 0; display: block; width: 100%; height: 100%; }
+#hud { position: fixed; z-index: 100; top: 0; left: 0; right: 0; padding: 10px 14px; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; color: #fff; font-weight: 700; text-shadow: 0 0 8px #00ffff; }
+#hpWrap { width: 40%; }
+#hpBar { height: 14px; background: #1a1a2e; border: 2px solid #00ffff; border-radius: 8px; overflow: hidden; box-shadow: 0 0 10px #00ffff88; }
+#hpFill { height: 100%; width: 100%; background: linear-gradient(90deg,#ff0055,#ffaa00); transition: width 0.1s; }
+#hpText { font-size: 11px; margin-top: 2px; color: #ffaa00; }
+#rightHud { text-align: right; }
+#score { font-size: 20px; color: #00ffff; }
+#coins { font-size: 16px; color: #ffd700; }
+#wave { font-size: 13px; color: #ff0055; }
+#fpsCounter { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 100; color: #00ff88; font-family: monospace; font-weight: bold; font-size: 16px; text-shadow: 0 0 5px #00ff88; display: none; }
+.ctrlBtn { position: fixed; border-radius: 50%; border: 3px solid #00ffff; background: rgba(0,255,255,0.12); color: #00ffff; font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 16px #00ffff66; z-index: 10; touch-action: none; transition: transform 0.05s, background 0.1s; }
+.ctrlBtn:active { transform: scale(0.92); background: rgba(0,255,255,0.3); }
+#fireBtn { width: 90px; height: 90px; right: 24px; bottom: 40px; font-size: 14px; border-color: #ff0055; color: #ff0055; background: rgba(255,0,85,0.12); box-shadow: 0 0 16px #ff005566; }
+#fireBtn:active { background: rgba(255,0,85,0.35); }
+#swapBtn { width: 56px; height: 56px; right: 130px; bottom: 40px; font-size: 10px; border-color: #00ff88; color: #00ff88; background: rgba(0,255,136,0.12); box-shadow: 0 0 16px #00ff8866; }
+#stickBase { position: fixed; width: 120px; height: 120px; border-radius: 50%; border: 2px solid #00ffff55; background: rgba(0,255,255,0.05); z-index: 9; display: none; }
+#stickKnob { position: fixed; width: 50px; height: 50px; border-radius: 50%; background: rgba(0,255,255,0.4); border: 2px solid #00ffff; z-index: 10; display: none; box-shadow: 0 0 12px #00ffff; }
+#pauseBtn { position: fixed; top: 60px; right: 14px; z-index: 100; background: rgba(0,255,255,0.1); border: 2px solid #00ffff; color: #00ffff; border-radius: 50%; width: 40px; height: 40px; font-size: 18px; font-weight: bold; display: none; cursor: pointer; }
+.overlay { position: fixed; inset: 0; z-index: 50; display: none; flex-direction: column; align-items: center; justify-content: center; background: rgba(2,2,5,0.95); color: #fff; padding: 20px; overflow-y: auto; backdrop-filter: blur(5px); }
+.overlay.show { display: flex; }
+.overlay h1 { font-size: 36px; color: #00ffff; text-shadow: 0 0 20px #00ffff; margin-bottom: 10px; text-align: center; font-weight: 900; letter-spacing: 2px; }
+.overlay h2 { font-size: 18px; color: #ffd700; margin-bottom: 16px; text-shadow: 0 0 10px #ffd700; }
+.overlay input { width: 80%; max-width: 300px; padding: 12px; margin: 6px 0; background: #12122a; border: 2px solid #00ffff66; border-radius: 8px; color: #fff; font-size: 16px; outline: none; box-shadow: inset 0 0 10px #000; }
+.overlay input:focus { border-color: #00ffff; box-shadow: 0 0 15px #00ffff66; }
+.btn { padding: 14px 32px; margin: 8px; border-radius: 12px; border: 2px solid #00ffff; background: rgba(0,255,255,0.1); color: #00ffff; font-size: 18px; font-weight: 800; cursor: pointer; box-shadow: 0 0 18px #00ffff44; font-family: inherit; transition: all 0.2s; text-transform: uppercase; }
+.btn:active { transform: scale(0.95); background: rgba(0,255,255,0.3); box-shadow: 0 0 25px #00ffff; }
+.btn.gold { border-color: #ffd700; color: #ffd700; background: rgba(255,215,0,0.1); box-shadow: 0 0 18px #ffd70044; }
+.btn.gold:active { background: rgba(255,215,0,0.3); box-shadow: 0 0 25px #ffd700; }
+.btn.imba { border-color: #ff0055; color: #ff0055; background: rgba(255,0,85,0.1); box-shadow: 0 0 18px #ff005544; }
+.btn.imba:active { background: rgba(255,0,85,0.3); box-shadow: 0 0 25px #ff0055; }
+#chatBox { position: fixed; left: 10px; bottom: 180px; width: 220px; background: rgba(5,5,15,0.85); border: 1px solid #00ffff44; border-radius: 10px; padding: 8px; z-index: 20; display: none; flex-direction: column; backdrop-filter: blur(3px); }
+#chatBox.show { display: flex; }
+#chatMessages { max-height: 150px; overflow-y: auto; font-size: 12px; color: #fff; margin-bottom: 6px; }
+#chatMessages .msg { margin: 3px 0; line-height: 1.3; }
+#chatMessages .role { font-weight: 800; }
+#chatInput { background: #12122a; border: 1px solid #00ffff66; border-radius: 6px; color: #fff; padding: 6px; font-size: 12px; outline: none; }
+#playersList { position: fixed; top: 70px; right: 10px; z-index: 20; background: rgba(5,5,15,0.85); border: 1px solid #00ffff44; border-radius: 10px; padding: 8px; font-size: 12px; color: #fff; display: none; }
+#playersList.show { display: block; }
+#playersList .p { margin: 4px 0; }
+#playersList .p .name { font-weight: 800; }
+/* Горизонтальная карусель главного меню */
+#menuOverlay { touch-action: pan-y; }
+#menuOverlay .menu-strip {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-height: 110px;
+  flex: 0 0 auto;
+  padding: 14px 10px 20px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  scrollbar-color: #00ffff88 #111122;
+  touch-action: pan-x;
+  cursor: grab;
+}
+#menuOverlay .menu-strip:active { cursor: grabbing; }
+#menuOverlay .menu-strip > .btn {
+  flex: 0 0 auto;
+  min-width: 210px;
+  scroll-snap-align: center;
+}
+#menuOverlay .menu-strip > div {
+  flex: 0 0 auto;
+  min-width: 280px;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8px !important;
+  margin: 0 !important;
+}
+#menuOverlay .menu-strip > div input { flex: 1 1 auto; min-width: 0; }
+#menuOverlay .menu-strip > div .btn { flex: 0 0 auto; }
+
+/* ===== NEON ULTRA WINTER EVENT 5.16 ===== */
+body::before{content:"";display:none;position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2;padding:6px 13px;border:1px solid #9deaff99;border-radius:20px;background:linear-gradient(100deg,#071b35dd,#123d59dd,#071b35dd);color:#e8fbff;font-size:10px;font-weight:900;letter-spacing:2px;text-shadow:0 0 9px #8eeaff;box-shadow:0 0 16px #59d9ff55;pointer-events:none;white-space:nowrap}
+.overlay{background:radial-gradient(ellipse at 50% 12%,rgba(28,92,135,.28),transparent 58%),rgba(2,8,20,.96);border-top:1px solid #9deaff22}
+.overlay h1{color:#b9f4ff;text-shadow:0 0 9px #61dfff,0 0 24px #168dce}
+.overlay h2{color:#d5f6ff;text-shadow:0 0 10px #57cfff}
+.btn{border-color:#8deaff;color:#d9f9ff;background:linear-gradient(135deg,rgba(34,139,190,.22),rgba(8,28,58,.42));box-shadow:0 0 15px #48cfff44,inset 0 0 12px #7ceaff0d}
+.btn:active{background:rgba(95,210,255,.28);box-shadow:0 0 25px #67dfff}
+.btn.gold{border-color:#ff536d;color:#ffdce3;background:rgba(180,22,55,.16);box-shadow:0 0 16px #ff365744}
+.overlay input,#chatInput{background:#0b1c34;border-color:#76dfff88}
+#hpBar{border-color:#7be4ff;box-shadow:0 0 10px #56cfff88}
+#score{color:#b9f4ff;text-shadow:0 0 10px #4ccfff}
+#wave{color:#ff7187}
+#chatBox,#playersList{background:rgba(5,20,40,.9);border-color:#75dfff66}
+#fireBtn{border-color:#ff536d;color:#ff9cab;background:rgba(255,60,90,.16);box-shadow:0 0 16px #ff536d66}
+#swapBtn{border-color:#b9efff;color:#d9f9ff;background:rgba(100,205,255,.16)}
+#pauseBtn{border-color:#8deaff;color:#d9f9ff;background:rgba(30,120,170,.2)}
+#winterSnow{position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;opacity:.16}
+@media(max-width:600px){body::before{top:5px;font-size:9px;padding:5px 10px;letter-spacing:1.4px}.overlay h1{font-size:30px}}
+
+#spectatorOverlay{gap:12px;background:rgba(2,8,20,.94)}
+#spectatorOverlay h2{font-size:15px;color:#8ff7ff}
+#spectatorScoreboard .spectator-row{padding:7px;border-bottom:1px solid #54eaff33;font-weight:800}
+
+
+/* Горизонтальная компоновка всех игровых меню и списков */
+.overlay:not(#menuOverlay):not(#frostRaidOverlay):not(#authOverlay){
+  flex-direction:row;flex-wrap:wrap;align-content:center;justify-content:center;
+  gap:8px;overflow-x:hidden;overflow-y:auto;touch-action:pan-x pan-y;
+}
+.overlay:not(#menuOverlay):not(#frostRaidOverlay):not(#authOverlay)>h1,
+.overlay:not(#menuOverlay):not(#frostRaidOverlay):not(#authOverlay)>h2{
+  flex:0 0 100%;width:100%;text-align:center;margin:2px 0 6px;
+}
+.overlay:not(#menuOverlay):not(#frostRaidOverlay):not(#authOverlay)>.btn{
+  flex:0 0 auto;max-width:min(88vw,260px);margin:4px;padding:11px 16px;font-size:14px;
+}
+.overlay:not(#menuOverlay):not(#frostRaidOverlay):not(#authOverlay)>input{flex:0 1 220px;width:auto;min-width:130px;margin:4px;}
+#weaponShopList,#skinsList,#passList{
+  display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;
+  width:100%!important;max-width:100%!important;max-height:34vh!important;
+  overflow-x:auto!important;overflow-y:hidden!important;padding:8px 4px;
+  -webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;touch-action:pan-x;
+}
+#weaponShopList>div,#skinsList>div,#passList>div{
+  flex:0 0 min(78vw,310px);min-width:min(78vw,310px);scroll-snap-align:start;
+}
+#leaderboardList,#spectatorScoreboard,#esportsRanking,#esportsTournaments{
+  display:flex;flex-direction:row;flex-wrap:nowrap;gap:8px;width:100%;max-width:100%;
+  max-height:32vh;overflow-x:auto;overflow-y:hidden;padding:6px;touch-action:pan-x;
+}
+#leaderboardList>div,#spectatorScoreboard>.spectator-row{
+  flex:0 0 220px;min-width:220px;border:1px solid #67dfff55;border-radius:10px;padding:10px;
+}
+#frostRaidOverlay{
+  position:fixed;inset:0;width:100%;height:100%;min-height:0;box-sizing:border-box;
+  justify-content:flex-start;align-content:stretch;align-items:center;gap:8px;
+  padding:clamp(12px,3vh,28px) 12px 12px;overflow:hidden;touch-action:pan-x pan-y;
+  z-index:120;background:radial-gradient(ellipse at 50% 10%,rgba(28,92,135,.22),transparent 58%),rgba(2,8,20,.97);
+}
+#frostRaidOverlay>h1,#frostRaidOverlay>h2{flex:0 0 100%;margin:0;text-align:center;}
+.raid-horizontal-panels{
+  display:flex;flex-direction:row;flex-wrap:nowrap;align-items:stretch;gap:12px;
+  width:100%;max-width:100%;min-height:0;height:100%;flex:1 1 0;overflow-x:auto;overflow-y:hidden;
+  padding:6px 2px 12px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;
+  scroll-snap-type:x mandatory;touch-action:pan-x;
+}
+.raid-panel{
+  flex:0 0 min(82vw,370px);min-width:min(82vw,370px);max-height:100%;overflow-y:auto;
+  border:1px solid #65dfff88;border-radius:14px;padding:12px;background:linear-gradient(145deg,#071b32ee,#061020ee);
+  box-shadow:0 0 18px #3fcaff22;scroll-snap-align:center;color:#d9f9ff;
+}
+.raid-panel> b{display:block;text-align:center;color:#a8efff;margin-bottom:10px;letter-spacing:1px;}
+#raidProfile{width:100%;padding:12px;border-radius:10px;background:#06182d;text-align:left;line-height:1.8;font-size:14px;}
+#raidArmorShop{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;}
+#raidArmorShop .btn{font-size:11px;padding:9px 5px;margin:0;min-width:0;}
+#raidMaps{width:100%;display:flex;flex-direction:row;flex-wrap:nowrap;gap:8px;overflow-x:auto;overflow-y:hidden;padding:4px;touch-action:pan-x;}
+#raidMaps .btn{flex:0 0 190px;min-width:190px;min-height:82px;margin:0;padding:9px;font-size:12px;white-space:normal;}
+#raidMaps .btn.selected{border-color:#7cffb2!important;color:#aaffc8!important;background:rgba(40,220,130,.18)!important;box-shadow:0 0 18px #55ff9977!important;}
+#raidMessage{flex:0 0 100%;min-height:25px;text-align:center;color:#b9f4ff;font-weight:800;}
+.raid-actions{display:flex;flex:0 0 100%;justify-content:center;gap:10px;flex-wrap:wrap;}
+.raid-actions .btn{margin:0;min-width:145px;}
+@media(max-width:600px){
+ html,body{width:100%;height:100%;overflow:hidden;}
+ .overlay:not(#menuOverlay):not(#frostRaidOverlay):not(#authOverlay){padding:12px 8px;gap:5px;}
+ .overlay:not(#menuOverlay):not(#frostRaidOverlay)>h1{font-size:25px;}
+ .overlay:not(#menuOverlay):not(#frostRaidOverlay):not(#authOverlay)>.btn{font-size:12px;padding:10px 12px;}
+ #frostRaidOverlay{padding:14px 8px 10px;gap:6px;}
+ #frostRaidOverlay>h1{font-size:clamp(22px,6vw,30px);line-height:1.1;}
+ #frostRaidOverlay>h2{font-size:12px;margin:0;}
+ .raid-panel{flex:0 0 min(82vw,370px);min-width:min(82vw,370px);padding:10px;}
+ .raid-horizontal-panels{flex:1 1 0;min-height:0;}
+ #raidMessage{font-size:12px;line-height:1.25;}
+ .raid-actions{gap:7px;}
+ .raid-actions .btn{min-width:125px;padding:10px 12px;font-size:12px;}
+}
+
+/* FROST RAID: viewport-safe layout fix (Android / HTML-to-APK) */
+#frostRaidOverlay.show{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto minmax(0,1fr) auto;
+  align-content:stretch;
+  justify-items:stretch;
+  justify-content:stretch;
+  align-items:stretch;
+  height:100vh;
+  height:100dvh;
+  min-height:0;
+  padding-top:max(10px, env(safe-area-inset-top));
+  padding-bottom:max(10px, env(safe-area-inset-bottom));
+  overflow:hidden;
+}
+#frostRaidOverlay>h1,
+#frostRaidOverlay>h2{
+  width:100%;
+  min-width:0;
+  flex:none;
+}
+#frostRaidOverlay .raid-horizontal-panels{
+  width:100%;
+  height:auto;
+  min-height:0;
+  max-height:100%;
+  flex:none;
+  align-self:stretch;
+}
+#frostRaidOverlay .raid-panel{
+  min-height:0;
+  max-height:100%;
+}
+#frostRaidOverlay #raidMessage{align-self:center;}
+#frostRaidOverlay .raid-actions{
+  width:100%;
+  align-self:end;
+  padding-bottom:2px;
+}
+@media(max-width:600px){
+  #frostRaidOverlay.show{
+    padding-left:8px;
+    padding-right:8px;
+    row-gap:6px;
+  }
+  #frostRaidOverlay .raid-horizontal-panels{
+    min-height:0;
+    overflow-y:hidden;
+  }
+}
+
+
+
+/* NEON ULTRA — единый горизонтальный интерфейс всех меню (mobile + desktop) */
+.overlay:not(#frostRaidOverlay){
+  flex-direction:row !important;
+  flex-wrap:wrap !important;
+  align-content:center;
+  justify-content:center;
+  align-items:center;
+  gap:8px;
+  overflow-x:hidden;
+  overflow-y:auto;
+  padding:clamp(10px,2.5vw,24px);
+  touch-action:pan-x pan-y;
+}
+.overlay:not(#frostRaidOverlay)>h1,
+.overlay:not(#frostRaidOverlay)>h2{
+  flex:0 0 100% !important;
+  width:100%;
+  text-align:center;
+  margin:2px 0 5px;
+}
+.overlay:not(#frostRaidOverlay)>.btn{
+  flex:0 0 auto;
+  max-width:min(88vw,280px);
+  margin:3px;
+  padding:10px 15px;
+  font-size:clamp(11px,1.8vw,15px);
+}
+.overlay:not(#frostRaidOverlay)>input{
+  flex:0 1 220px;
+  width:auto;
+  min-width:125px;
+  max-width:min(42vw,260px);
+  margin:3px;
+}
+/* Все большие разделы — горизонтальные ленты карточек */
+#mainMenuStrip,#goldShopTabs,#weaponShopList,#goldShopList,#skinsList,#passList,
+#leaderboardList,#spectatorScoreboard,#esportsRanking,#esportsTournaments,
+#spectatorList,#inventoryList,#shopInventory,#crateList,#modeCards,#mapCards{
+  display:flex !important;
+  flex-direction:row !important;
+  flex-wrap:nowrap !important;
+  align-items:stretch;
+  gap:8px;
+  width:100%;
+  max-width:100%;
+  overflow-x:auto !important;
+  overflow-y:hidden !important;
+  padding:7px 5px 12px;
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior-x:contain;
+  scroll-snap-type:x proximity;
+  touch-action:pan-x;
+}
+#weaponShopList>*,#goldShopList>*,#skinsList>*,#passList>*,
+#leaderboardList>*,#spectatorScoreboard>*,#esportsRanking>*,#esportsTournaments>*,
+#spectatorList>*,#inventoryList>*,#shopInventory>*,#crateList>*,#modeCards>*,#mapCards>*{
+  flex:0 0 min(78vw,320px);
+  min-width:min(78vw,320px);
+  max-width: min(88vw,360px);
+  scroll-snap-align:start;
+}
+#goldShopTabs{flex:0 0 100%;max-height:68px;}
+#goldShopTabs>.btn{flex:0 0 auto;white-space:nowrap;margin:0;padding:9px 13px;font-size:12px;}
+#goldShopList{flex:0 1 100%;max-height:48vh;}
+#goldShopList>*{flex-basis:min(72vw,260px);min-width:min(72vw,260px);}
+/* Админ-консоль, чат и поля ввода также не складываются в вертикальную колонку */
+#consoleLog{flex:0 1 100%;width:100% !important;max-width:760px !important;height:clamp(110px,28vh,220px) !important;}
+#consoleInput{flex:1 1 220px !important;max-width:520px !important;}
+#promoInput{flex:0 1 280px !important;}
+#authOverlay{flex-direction:row !important;}
+#authOverlay>#authError{flex:0 0 100%;}
+/* Вложенные панели выбора и формы */
+#menuOverlay .menu-strip>div{margin:0 !important;}
+#classOverlay,#mapOverlay,#modeOverlay,#promoOverlay,#consoleOverlay,
+#metaOverlay,#esportsOverlay,#leaderboardOverlay,#skinsOverlay,#passOverlay,
+#goldShopOverlay,#weaponShopOverlay{
+  align-content:center;
+}
+@media(max-width:600px){
+  .overlay:not(#frostRaidOverlay){padding:10px 7px;gap:5px;}
+  .overlay:not(#frostRaidOverlay)>h1{font-size:clamp(22px,6vw,29px);}
+  .overlay:not(#frostRaidOverlay)>h2{font-size:12px;}
+  .overlay:not(#frostRaidOverlay)>.btn{font-size:11px;padding:9px 11px;max-width:88vw;}
+  .overlay:not(#frostRaidOverlay)>input{font-size:14px;min-width:110px;}
+  #goldShopList{max-height:42vh;}
+  #consoleLog{height:25vh !important;}
+}
+
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<canvas id="winterSnow" aria-hidden="true" style="z-index:1;pointer-events:none;"></canvas>
+<div id="fpsCounter">FPS: 60</div>
+<div id="duelResultBar" style="display:none;position:fixed;z-index:20000;bottom:14px;left:50%;transform:translateX(-50%);gap:8px;background:#09091bee;border:1px solid #9b63ff;border-radius:12px;padding:8px;"> <button class="btn gold" id="duelWonBtn" style="margin:0;">Я ПОБЕДИЛ</button><button class="btn" id="duelLostBtn" style="margin:0;">Я ПРОИГРАЛ</button></div>
+
+<div class="overlay show" id="authOverlay">
+  <h1>NEON ULTRA</h1>
+  <h2>ВХОД В АККАУНТ</h2>
+  <input id="authUser" placeholder="Логин" maxlength="16">
+  <input id="authPass" type="password" placeholder="Пароль" maxlength="32">
+  <button class="btn" id="loginBtn">ВОЙТИ</button>
+  <button class="btn gold" id="registerBtn">РЕГИСТРАЦИЯ</button>
+  <div id="authError" style="color:#ff0055;margin-top:10px;font-weight:bold;text-align:center;text-shadow:0 0 10px #ff0055;"></div>
+</div>
+
+<div class="overlay" id="menuOverlay">
+  <h1 id="welcomeText">ГЛАВНОЕ МЕНЮ</h1>
+<div id="goldBalance" style="color:#ffd700;font-weight:900;text-shadow:0 0 12px #ffd700;text-align:center;margin:4px 0 10px;">🪙 GOLD: 0</div>
+  <div class="menu-strip" id="mainMenuStrip">
+  <button class="btn gold" id="singlePlayerBtn">ОДИНОЧНАЯ ИГРА</button>
+  <button class="btn" id="frostRaidOpenBtn" style="border-color:#75eaff;color:#b9f4ff;">❄ FROST RAID</button>
+  <button class="btn" id="createRoomBtn">СОЗДАТЬ КОМНАТУ</button>
+  <div style="display:flex; gap:10px; margin-top:10px;">
+    <input id="roomInput" placeholder="КОД КОМНАТЫ" maxlength="6" style="width:150px; text-transform:uppercase;">
+    <button class="btn" id="joinRoomBtn">ВОЙТИ</button>
+  </div>
+  <button class="btn" id="metaBtn" style="border-color: #aa00ff; color: #aa00ff; margin-top:10px;">ПРОКАЧКА (💎)</button>
+  <button class="btn" id="weaponShopBtn" style="border-color:#00ffff;color:#00ffff;margin-top:5px;">ОРУЖЕЙНАЯ (💎)</button>
+  <button class="btn gold" id="goldShopBtn" style="border-color:#ffd700;color:#ffd700;margin-top:5px;">🪙 GOLD STORE</button>
+  <button class="btn" id="modeSelectBtn" style="border-color:#ff0055;color:#ff5577;">РЕЖИМЫ 6.0</button>
+  <button class="btn" id="skinsBtn" style="border-color:#aa00ff;color:#dd88ff;">СКИНЫ И ОБЛИКИ</button>
+  <button class="btn gold" id="battlePassBtn">БОЕВОЙ ПРОПУСК</button>
+  <button class="btn" id="duelsBtn" style="border-color:#9b63ff;color:#d9bdff;">⚔ DUEL RANKED 1v1</button>
+  <button class="btn" id="esportsBtn" style="border-color:#ffcc55;color:#ffdd77;">🏆 NEON ESPORTS 2v2</button>
+  <button class="btn" id="spectatorOpenBtn" style="border-color:#00eaff;color:#9df7ff;">👁 НАБЛЮДАТЬ МАТЧ</button>
+  <button class="btn" id="achievementsBtn" style="border-color:#ffd700;color:#ffe58a;">🏅 ДОСТИЖЕНИЯ</button>
+  <button class="btn" id="leaderboardBtn" style="border-color:#00ff88;color:#00ff88;">ТАБЛИЦА ЛИДЕРОВ</button>
+  <button class="btn" id="promoBtn" style="border-color: #ffd700; color: #ffd700; margin-top: 5px;">АКТИВИРОВАТЬ ПРОМОКОД</button>
+  <button class="btn imba" id="imbaBtn" style="margin-top: 5px; display: none;">ВКЛЮЧИТЬ ИМБУ (ЧИТ)</button>
+  <button class="btn" id="staffToolsBtn" style="border-color:#ffb000;color:#ffb000;display:none;margin-top:5px;">NUAC / СТАФФ</button>
+  <button class="btn" id="consoleBtn" style="border-color: #00ff88; color: #00ff88; display: none; margin-top: 5px;">КОНСОЛЬ</button>
+  <button class="btn" id="downloadDbBtn" style="border-color:#ffd700;color:#ffd700;display:none;margin-top:5px;">СКАЧАТЬ GAME.DB</button>
+  <button class="btn" id="logoutBtn" style="border-color:#ff0055;color:#ff0055;background:rgba(255,0,85,0.12);margin-top:10px;">ВЫЙТИ ИЗ АККАУНТА</button>
+  </div>
+</div>
+
+
+<div class="overlay" id="staffToolsOverlay" style="z-index:150;display:none;">
+ <h1 style="color:#ffb000;">NUAC / ПАНЕЛЬ СТАФФА</h1>
+ <div style="display:flex;gap:7px;flex-wrap:wrap;justify-content:center;">
+  <button class="btn" id="staffRefreshBtn">ОБНОВИТЬ СПИСОК</button>
+  <button class="btn" id="staffFlagsBtn">ПОДОЗРИТЕЛЬНЫЕ СОБЫТИЯ</button>
+  <button class="btn" id="staffCloseBtn">ЗАКРЫТЬ</button>
+ </div>
+ <div id="staffPlayersList" style="width:min(94vw,760px);max-height:48vh;overflow:auto;text-align:left;"></div>
+ <div id="staffActionLog" style="width:min(94vw,760px);max-height:18vh;overflow:auto;color:#00ff88;font-size:12px;"></div>
+</div>
+
+<div class="overlay" id="frostRaidOverlay" style="z-index:120;">
+ <h1>❄ FROST RAID</h1><h2>7 КАРТ · 1 × 1 КМ · ЭКСТРАКШЕН</h2>
+ <div id="raidHorizontalPanels" class="raid-horizontal-panels">
+  <section class="raid-panel" id="raidProfilePanel"><b>ПРОФИЛЬ И ХРАНИЛИЩЕ</b><div id="raidProfile">Загрузка склада...</div></section>
+  <section class="raid-panel" id="raidArmorPanel"><b>МАСТЕРСКАЯ БРОНИ</b><div id="raidArmorShop"></div></section>
+  <section class="raid-panel" id="raidMapPanel"><b>ВЫБОР КАРТЫ</b><div id="raidMaps"></div></section>
+ </div>
+ <div id="raidMessage" role="status">Сначала выбери карту</div>
+ <div class="raid-actions"><button class="btn gold" id="raidStartBtn" disabled>НАЧАТЬ РЕЙД</button><button class="btn" id="raidCloseBtn">НАЗАД</button></div>
+</div>
+<div class="overlay" id="weaponShopOverlay">
+  <h1>НЕОНОВЫЙ АРСЕНАЛ</h1>
+  <h2 id="weaponShopBalance">💎 Кристаллы: 0</h2>
+  <div id="weaponShopList" style="width:100%;max-width:520px;max-height:58vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;"></div>
+  <button class="btn gold" id="closeWeaponShopBtn">НАЗАД</button>
+</div>
+
+
+<div class="overlay" id="goldShopOverlay" style="z-index:120;justify-content:flex-start;overflow-y:auto;padding-top:18px;">
+  <h1 style="color:#ffd700;text-shadow:0 0 15px #ffd700;">NEON ULTRA GOLD STORE</h1>
+  <div id="goldShopBalance" style="color:#ffd700;font-weight:900;font-size:20px;margin:4px 0 12px;">🪙 GOLD: 0</div>
+  <div id="goldShopTabs" style="display:flex;gap:6px;overflow-x:auto;width:100%;max-width:760px;padding:4px 2px;">
+    <button class="btn gold" data-gold-tab="all">ВСЁ</button><button class="btn" data-gold-tab="weapon_skin">ОРУЖИЕ</button><button class="btn" data-gold-tab="armor_skin">БРОНЯ</button><button class="btn" data-gold-tab="profile">ПРОФИЛЬ</button><button class="btn" data-gold-tab="title">ТИТУЛЫ</button><button class="btn" data-gold-tab="exclusive">ЭКСКЛЮЗИВЫ</button><button class="btn" data-gold-tab="crates">КОНТЕЙНЕРЫ</button><button class="btn" data-gold-tab="inventory">МОЙ ИНВЕНТАРЬ</button>
+  </div>
+  <div id="goldShopMessage" style="color:#9df7ff;min-height:22px;text-align:center;margin:5px;"></div>
+  <div id="goldShopList" style="width:100%;max-width:760px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:9px;padding:5px 2px 14px;"></div>
+  <button class="btn gold" id="goldShopCloseBtn" style="margin:8px 0 20px;">НАЗАД</button>
+</div>
+
+<div class="overlay" id="promoOverlay">
+  <h1>АКТИВАЦИЯ GOLD</h1>
+  <h2>Введи свой GOLD-промокод</h2>
+  <input id="promoInput" placeholder="Введи GOLD-код" style="text-transform:uppercase;">
+  <button class="btn gold" id="activatePromoBtn">АКТИВИРОВАТЬ</button>
+  <button class="btn" id="closePromoBtn" style="margin-top: 10px;">НАЗАД</button>
+</div>
+
+<div class="overlay" id="consoleOverlay">
+  <h1>КОНСОЛЬ АДМИНА</h1>
+  <div id="consoleLog" style="width: 90%; max-width: 400px; height: 200px; background: #000; border: 1px solid #00ff88; color: #00ff88; font-family: monospace; padding: 10px; overflow-y: auto; margin-bottom: 10px; font-size: 12px;"></div>
+  <input id="consoleInput" placeholder="Введи команду..." style="width: 80%; max-width: 300px; padding: 10px; background: #12122a; border: 1px solid #00ff88; border-radius: 6px; color: #00ff88; font-family: monospace; outline: none;">
+  <button class="btn" id="closeConsoleBtn" style="margin-top: 10px;">ЗАКРЫТЬ</button>
+</div>
+
+<div class="overlay" id="classOverlay">
+  <h1>ВЫБОР КЛАССА</h1>
+  <button class="btn" id="classTank">ТАНК (150 HP)</button>
+  <button class="btn" id="classAssault">ШТУРМОВИК (100 HP)</button>
+  <button class="btn" id="classSniper">СНАЙПЕР (70 HP)</button>
+  <button class="btn" id="classBackBtn" style="margin-top: 20px;">НАЗАД</button>
+</div>
+
+<div class="overlay" id="mapOverlay">
+  <h1>ВЫБОР КАРТЫ</h1>
+  <button class="btn" id="mapRuins">РУИНЫ (2000x2000)</button>
+  <button class="btn" id="mapArena">АРЕНА (1500x1500)</button>
+  <button class="btn" id="mapCave">ПЕЩЕРА (2500x2500)</button>
+  <button class="btn" id="mapCybercity">НЕОНОВЫЙ ГОРОД (2200x2200)</button>
+  <button class="btn" id="mapLab">ЛАБОРАТОРИЯ (1800x1800)</button>
+  <button class="btn" id="mapStation">КОСМИЧЕСКАЯ СТАНЦИЯ (2600x2000)</button>
+  <button class="btn" id="mapEclipse" style="display:none;border-color:#ff00ff;color:#ff00ff;">СЕКРЕТНАЯ КАРТА: ECLIPSE</button>
+  <button class="btn" id="mapBackBtn" style="margin-top: 20px;">НАЗАД</button>
+</div>
+
+<div class="overlay" id="modeOverlay">
+  <h1>РЕЖИМЫ 6.0</h1><h2>Выбери испытание</h2>
+  <button class="btn gold" data-mode="classic">⚔️ КЛАССИКА</button>
+  <button class="btn" data-mode="zombie" style="border-color:#77ff00;color:#77ff00;">🧟 ЗОМБИ-АПОКАЛИПСИС</button>
+  <button class="btn imba" data-mode="red">🩸 КРАСНЫЙ РЕЖИМ</button>
+  <button class="btn" id="modeBackBtn">НАЗАД</button>
+</div>
+<div class="overlay" id="skinsOverlay">
+  <h1>НЕОНОВЫЕ ОБЛИКИ</h1><h2 id="skinsBalance">💎 Кристаллы: 0</h2>
+  <div id="skinsList" style="width:100%;max-width:520px;display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;"></div>
+  <button class="btn gold" id="skinsCloseBtn">НАЗАД</button>
+</div>
+<div class="overlay" id="passOverlay">
+  <h1>NEON PASS</h1><h2 id="passXp">ОПЫТ: 0</h2>
+  <div id="dailyMissions" style="width:100%;max-width:520px;color:#00ff88;text-align:center;margin:8px 0;"></div>
+  <div id="passList" style="width:100%;max-width:520px;display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow-y:auto;"></div>
+  <button class="btn gold" id="passCloseBtn">НАЗАД</button>
+</div>
+
+<div class="overlay" id="spectatorOverlay" style="z-index:10030;">
+  <h1>👁 РЕЖИМ НАБЛЮДАТЕЛЯ</h1>
+  <h2 id="spectatorTargetLabel">Ожидание подключения...</h2>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:100%;max-width:520px;">
+    <button class="btn" id="spectatorPrevBtn">◀ ИГРОК</button>
+    <button class="btn" id="spectatorNextBtn">ИГРОК ▶</button>
+  </div>
+  <div id="spectatorScoreboard" style="width:100%;max-width:520px;max-height:30vh;overflow:auto;color:#d9faff;text-align:center;"></div>
+  <button class="btn" id="spectatorExitBtn" style="border-color:#ff5577;color:#ff9ab0;">ВЫЙТИ ИЗ НАБЛЮДЕНИЯ</button>
+</div>
+<div class="overlay" id="esportsOverlay">
+ <h1>NEON ESPORTS</h1><h2>RANKED 2v2 · SEASON 01</h2>
+ <div id="esportsProfile" style="width:100%;max-width:520px;text-align:center;color:#d9f9ff;margin:8px 0;">Загрузка профиля...</div>
+ <div style="width:100%;max-width:520px;border:1px solid #65dfff66;border-radius:12px;padding:12px;margin:6px;color:#fff;">
+  <b>КОМАНДА</b><div id="esportsTeamInfo" style="margin:8px 0;color:#b9f4ff;">Нет команды</div>
+  <input id="esportsTeamName" placeholder="Название команды" maxlength="20"><input id="esportsTeamTag" placeholder="ТЕГ 2–5 СИМВОЛОВ" maxlength="5" style="text-transform:uppercase">
+  <button class="btn" id="esportsCreateTeam" style="font-size:13px;padding:9px">СОЗДАТЬ КОМАНДУ</button>
+  <input id="esportsJoinTag" placeholder="ТЕГ КОМАНДЫ"><button class="btn" id="esportsJoinTeam" style="font-size:13px;padding:9px">ВСТУПИТЬ</button>
+  <button class="btn imba" id="esportsLeaveTeam" style="font-size:13px;padding:9px">ПОКИНУТЬ КОМАНДУ</button>
+ </div>
+ <div id="esportsQueueStatus" style="color:#9deaff;margin:8px;">Для поиска нужны оба участника команды онлайн.</div>
+ <button class="btn gold" id="esportsQueueJoin">🔎 НАЙТИ РЕЙТИНГОВЫЙ МАТЧ 2v2</button><button class="btn" id="esportsQueueLeave">ОТМЕНИТЬ ПОИСК</button>
+ <div style="width:100%;max-width:520px;max-height:24vh;overflow:auto;color:#fff;margin:8px"><b>ТОП КИБЕРСПОРТСМЕНОВ</b><div id="esportsRanking">Загрузка...</div></div>
+ <div style="width:100%;max-width:520px;max-height:20vh;overflow:auto;color:#fff;margin:8px"><b>ТУРНИРЫ</b><div id="esportsTournaments">Загрузка...</div></div>
+ <button class="btn" id="esportsClose">НАЗАД</button>
+</div>
+
+<div class="overlay" id="achievementsOverlay" style="z-index:10025;">
+  <h1 style="color:#ffe58a;text-shadow:0 0 14px #ffd700;">🏅 ДОСТИЖЕНИЯ</h1>
+  <div id="achievementsSummary" style="color:#bdefff;margin:4px 0 10px;">Загрузка достижений...</div>
+  <div id="achievementsList" style="width:100%;max-width:560px;max-height:62vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;"></div>
+  <button class="btn gold" id="achievementsCloseBtn">НАЗАД</button>
+</div>
+
+<div class="overlay" id="leaderboardOverlay">
+  <h1>ТОП ИГРОКОВ</h1><div id="leaderboardList" style="width:100%;max-width:520px;color:#fff;max-height:65vh;overflow-y:auto;"></div>
+  <button class="btn gold" id="leaderboardCloseBtn">НАЗАД</button>
+</div>
+
+<div class="overlay" id="duelsOverlay" style="z-index:10020;">
+ <h1>DUEL RANKED</h1><h2>1 VS 1 · NEON ARENA</h2>
+ <div id="duelStats" style="color:#d8c8ff;margin:8px 0;">Рейтинг: 1000 RP · Победы: 0 · Поражения: 0</div>
+ <button class="btn gold" id="duelFindBtn">🔎 НАЙТИ ПРОТИВНИКА</button>
+ <div id="duelQueueStatus" style="color:#bfa5ff;margin:8px;">Готов к поиску</div>
+ <button class="btn" id="duelCancelBtn">ОТМЕНИТЬ ПОИСК</button>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:100%;max-width:520px;margin:8px 0;">
+  <input id="duelTargetInput" maxlength="16" placeholder="НИК ИГРОКА ДЛЯ ВЫЗОВА"><button class="btn" id="duelChallengeBtn">ВЫЗВАТЬ</button>
+ </div>
+ <button class="btn" id="duelCreateLobbyBtn">СОЗДАТЬ ЛОББИ 1v1</button>
+ <div id="duelLobbyInfo" style="color:#cdbaff;margin:6px;">Лобби не создано</div>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:100%;max-width:520px;">
+  <input id="duelLobbyCodeInput" maxlength="6" placeholder="КОД ЛОББИ"><button class="btn" id="duelJoinLobbyBtn">ПОДКЛЮЧИТЬСЯ</button>
+ </div>
+ <div id="duelRankingList" style="width:100%;max-width:520px;max-height:18vh;overflow:auto;color:#fff;margin:8px;"></div>
+ <button class="btn" id="duelsCloseBtn">НАЗАД</button>
+</div>
+
+<div class="overlay" id="lobbyOverlay">
+  <h1>ЛОББИ</h1>
+  <h2>Код комнаты:</h2>
+  <div id="lobbyCode" style="font-size: 50px; color: #ffd700; font-weight: 900; letter-spacing: 8px; margin-bottom: 20px; text-shadow: 0 0 25px #ffd700;">----</div>
+  <div style="margin-bottom: 20px;">
+    <h3 style="color: #00ffff; margin-bottom: 10px;">Команды · до 6 игроков:</h3>
+    <div id="lobbyPlayers" style="font-size: 16px; color: #fff;"></div>
+  </div>
+  <button class="btn gold" id="startMatchBtn" style="display: none;">НАЧАТЬ ИГРУ</button>
+  <button class="btn" id="leaveLobbyBtn" style="border-color: #ff0055; color: #ff0055; background: rgba(255,0,85,0.15);">ВЫЙТИ В МЕНЮ</button>
+</div>
+
+<div class="overlay" id="metaOverlay">
+  <h1>ВЕЧНАЯ ПРОКАЧКА</h1>
+  <h2 id="metaCrystals">💎 Кристаллы: 0</h2>
+  <button class="btn" id="buyHpBtn">+20 Стартового HP (💎 5)</button>
+  <button class="btn" id="buyDmgBtn">+5% Базового Урона (💎 10)</button>
+  <button class="btn" id="closeMetaBtn" style="margin-top: 20px;">НАЗАД</button>
+</div>
+
+<div class="overlay" id="pauseOverlay">
+  <h1>ПАУЗА</h1>
+  <button class="btn" id="resumeBtn">ПРОДОЛЖИТЬ</button>
+  <button class="btn gold" id="settingsBtn" style="margin: 10px;">НАСТРОЙКИ</button>
+  <button class="btn" id="exitToMenuBtn" style="border-color: #ff0055; color: #ff0055; background: rgba(255,0,85,0.15);">ВЫЙТИ В МЕНЮ</button>
+</div>
+
+<div class="overlay" id="settingsOverlay">
+  <h1>НАСТРОЙКИ</h1>
+  <button class="btn" id="toggleGraphicsBtn">ГРАФИКА: СРЕДНЯЯ</button>
+  <button class="btn" id="toggleSoundBtn">ЗВУК: ВКЛ</button>
+  <button class="btn" id="toggleStickBtn">ДЖОЙСТИК: СЛЕВА</button>
+  <button class="btn gold" id="closeSettingsBtn" style="margin-top: 20px;">НАЗАД</button>
+</div>
+
+<div id="hud" style="display:none;">
+  <div id="hpWrap"><div id="hpBar"><div id="hpFill"></div></div><div id="hpText">100 / 100</div></div>
+  <div id="rightHud"><div id="score">0</div><div id="coins">💰 0</div><div id="wave">Волна 1</div></div>
+</div>
+
+<button id="pauseBtn">⏸</button>
+<div id="stickBase"></div>
+<div id="stickKnob"></div>
+<button class="ctrlBtn" id="fireBtn" style="display:none;">ОГОНЬ</button>
+<button class="ctrlBtn" id="swapBtn" style="display:none;">🔫<br>СМЕНА</button>
+<div id="chatBox"><div id="chatMessages"></div><input id="chatInput" placeholder="Сообщение..." maxlength="200"></div>
+<div id="playersList"></div>
+
+<script>
+  // ДИНАМИЧЕСКАЯ ЗАГРУЗКА SOCKET.IO
+  const script = document.createElement('script');
+  script.src = 'https://ULtrashot.onrender.com/socket.io/socket.io.js';
+  document.head.appendChild(script);
+const SERVER_URL = "https://ULtrashot.onrender.com"; // <--- ЗАМЕНИ НА СВОЮ ССЫЛКУ!
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+function resize() { W = window.innerWidth; H = window.innerHeight; canvas.width = W * DPR; canvas.height = H * DPR; canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; ctx.setTransform(DPR, 0, 0, DPR, 0, 0); }
+window.addEventListener('resize', resize); resize();
+
+let MAP_WIDTH = 2000;
+let MAP_HEIGHT = 2000;
+const Camera = { x: 0, y: 0 };
+let walls = [];
+
+const UI = {
+  auth: document.getElementById('authOverlay'), authUser: document.getElementById('authUser'), authPass: document.getElementById('authPass'),
+  authError: document.getElementById('authError'), loginBtn: document.getElementById('loginBtn'), registerBtn: document.getElementById('registerBtn'),
+  menu: document.getElementById('menuOverlay'), welcome: document.getElementById('welcomeText'),
+  singleBtn: document.getElementById('singlePlayerBtn'), createBtn: document.getElementById('createRoomBtn'), roomInput: document.getElementById('roomInput'), joinBtn: document.getElementById('joinRoomBtn'), 
+  classOverlay: document.getElementById('classOverlay'), mapOverlay: document.getElementById('mapOverlay'),
+  classTank: document.getElementById('classTank'), classAssault: document.getElementById('classAssault'), classSniper: document.getElementById('classSniper'), classBackBtn: document.getElementById('classBackBtn'),
+  mapRuins: document.getElementById('mapRuins'), mapArena: document.getElementById('mapArena'), mapCave: document.getElementById('mapCave'), mapBackBtn: document.getElementById('mapBackBtn'),
+  lobby: document.getElementById('lobbyOverlay'), lobbyCode: document.getElementById('lobbyCode'), lobbyPlayers: document.getElementById('lobbyPlayers'), startMatchBtn: document.getElementById('startMatchBtn'), leaveLobbyBtn: document.getElementById('leaveLobbyBtn'),
+  goldShopBtn: document.getElementById('goldShopBtn'), goldShopOverlay: document.getElementById('goldShopOverlay'), goldShopBalance: document.getElementById('goldShopBalance'), goldShopList: document.getElementById('goldShopList'), goldShopMessage: document.getElementById('goldShopMessage'), goldShopCloseBtn: document.getElementById('goldShopCloseBtn'), weaponShopBtn: document.getElementById('weaponShopBtn'), weaponShopOverlay: document.getElementById('weaponShopOverlay'), weaponShopBalance: document.getElementById('weaponShopBalance'), weaponShopList: document.getElementById('weaponShopList'), closeWeaponShopBtn: document.getElementById('closeWeaponShopBtn'),
+  metaBtn: document.getElementById('metaBtn'), metaOverlay: document.getElementById('metaOverlay'), metaCrystals: document.getElementById('metaCrystals'), buyHpBtn: document.getElementById('buyHpBtn'), buyDmgBtn: document.getElementById('buyDmgBtn'), closeMetaBtn: document.getElementById('closeMetaBtn'),
+  promoBtn: document.getElementById('promoBtn'), promoOverlay: document.getElementById('promoOverlay'), promoInput: document.getElementById('promoInput'), activatePromoBtn: document.getElementById('activatePromoBtn'), closePromoBtn: document.getElementById('closePromoBtn'),
+  pauseBtn: document.getElementById('pauseBtn'), pauseOverlay: document.getElementById('pauseOverlay'), resumeBtn: document.getElementById('resumeBtn'), exitToMenuBtn: document.getElementById('exitToMenuBtn'),
+  settingsBtn: document.getElementById('settingsBtn'), settingsOverlay: document.getElementById('settingsOverlay'), closeSettingsBtn: document.getElementById('closeSettingsBtn'),
+  toggleGraphicsBtn: document.getElementById('toggleGraphicsBtn'), toggleSoundBtn: document.getElementById('toggleSoundBtn'), toggleStickBtn: document.getElementById('toggleStickBtn'),
+  hud: document.getElementById('hud'), hpFill: document.getElementById('hpFill'), hpText: document.getElementById('hpText'), score: document.getElementById('score'), coins: document.getElementById('coins'), wave: document.getElementById('wave'), fireBtn: document.getElementById('fireBtn'),
+  swapBtn: document.getElementById('swapBtn'), stickBase: document.getElementById('stickBase'), stickKnob: document.getElementById('stickKnob'),
+  chatBox: document.getElementById('chatBox'), chatMessages: document.getElementById('chatMessages'), chatInput: document.getElementById('chatInput'), playersList: document.getElementById('playersList'),
+  imbaBtn: document.getElementById('imbaBtn'), fpsCounter: document.getElementById('fpsCounter'),
+  logoutBtn: document.getElementById('logoutBtn'),
+  consoleBtn: document.getElementById('consoleBtn'), consoleOverlay: document.getElementById('consoleOverlay'), consoleLog: document.getElementById('consoleLog'), consoleInput: document.getElementById('consoleInput'), closeConsoleBtn: document.getElementById('closeConsoleBtn')
+};
+
+const WEAPONS = {
+  pistol:  { name:'Пистолет',  icon:'🔫', color:'#ffff00', damage:12, fireRate:0.28, bulletSpeed:620,  spread:0.03, count:1, pierce:0,   size:4 },
+  shotgun: { name:'Дробовик',  icon:'💥', color:'#ff8800', damage:9,  fireRate:0.75, bulletSpeed:560,  spread:0.28, count:5, pierce:0,   size:4 },
+  smg:     { name:'Автомат',   icon:'🔥', color:'#00ff88', damage:6,  fireRate:0.09, bulletSpeed:700,  spread:0.09, count:1, pierce:0,   size:3 },
+  sniper:  { name:'Снайперка', icon:'🎯', color:'#00aaff', damage:55, fireRate:1.1,  bulletSpeed:1100, spread:0.005,count:1, pierce:3,   size:5 },
+  rocket:  { name:'Ракетница', icon:'🚀', color:'#ff0055', damage:30, fireRate:1.0,  bulletSpeed:420,  spread:0.02, count:1, pierce:0,   size:7, explode:90, explodeDmg:25 },
+  laser:   { name:'Лазер',     icon:'⚡', color:'#aa00ff', damage:8,  fireRate:0.05, bulletSpeed:1400, spread:0,    count:1, pierce:999, size:3, heat:true },
+  blackhole: { name:'Чёрная Дыра', icon:'🌌', color:'#ff00ff', damage:0, fireRate:2.5, bulletSpeed:150, spread:0, count:1, pierce:0, size:15, blackhole:true },
+  tesla: { name:'Тесла', icon:'⚡', color:'#00ffff', damage:15, fireRate:0.4, bulletSpeed:0, spread:0, count:1, pierce:0, size:0, tesla:true, price:45 },
+  minigun: { name:'Миниган', icon:'🔥', color:'#ffaa00', damage:4, fireRate:0.04, bulletSpeed:800, spread:0.25, count:1, pierce:0, size:2, price:50 },
+  plasmacutter: { name:'Плазморез', icon:'🟣', color:'#aa00ff', damage:12, fireRate:0.6, bulletSpeed:900, spread:0.2, count:4, pierce:1, size:3, price:40 },
+  ioncannon: { name:'ION CANNON', icon:'💠', color:'#00eaff', damage:95, fireRate:1.35, bulletSpeed:1250, spread:0.005, count:1, pierce:5, size:9, price:1600 },
+  voidreaper: { name:'VOID REAPER', icon:'🌌', color:'#ff00ff', damage:145, fireRate:1.65, bulletSpeed:1000, spread:0.025, count:2, pierce:8, size:11, price:2200 },
+  arcpulse:{name:'ARC PULSE',icon:'⚡',color:'#53e7ff',damage:18,fireRate:0.32,bulletSpeed:850,spread:0.02,count:1,pierce:1,size:4,price:420},
+  novaburst:{name:'NOVA BURST',icon:'🌟',color:'#ffb347',damage:14,fireRate:0.8,bulletSpeed:650,spread:0.16,count:3,pierce:0,size:5,price:560},
+  cryowave:{name:'CRYO WAVE',icon:'❄️',color:'#8cecff',damage:11,fireRate:0.55,bulletSpeed:520,spread:0.12,count:2,pierce:1,size:6,price:620},
+  prismray:{name:'PRISM RAY',icon:'💎',color:'#d6a5ff',damage:22,fireRate:0.42,bulletSpeed:1200,spread:0,count:1,pierce:2,size:4,price:740},
+  sunflare:{name:'SUN FLARE',icon:'☀️',color:'#ffdf4d',damage:26,fireRate:0.9,bulletSpeed:700,spread:0.04,count:1,pierce:0,size:8,price:880},
+  shadowbyte:{name:'SHADOW BYTE',icon:'🖤',color:'#a58bff',damage:20,fireRate:0.22,bulletSpeed:760,spread:0.08,count:1,pierce:0,size:3,price:960},
+  stormcall:{name:'STORM CALL',icon:'🌩️',color:'#7ad7ff',damage:17,fireRate:0.48,bulletSpeed:900,spread:0.05,count:2,pierce:1,size:4,price:1080},
+  echoblaster:{name:'ECHO BLASTER',icon:'🔊',color:'#7dffcf',damage:16,fireRate:0.38,bulletSpeed:620,spread:0.1,count:3,pierce:0,size:5,price:1160},
+  starfall:{name:'STARFALL',icon:'☄️',color:'#ff9fbd',damage:32,fireRate:1.05,bulletSpeed:560,spread:0.03,count:1,pierce:1,size:9,price:1280},
+  fluxdriver:{name:'FLUX DRIVER',icon:'🧲',color:'#9bffef',damage:24,fireRate:0.62,bulletSpeed:780,spread:0.02,count:1,pierce:2,size:6,price:1380},
+  auroracore:{name:'AURORA CORE',icon:'🌈',color:'#b8a2ff',damage:19,fireRate:0.18,bulletSpeed:820,spread:0.11,count:1,pierce:0,size:3,price:1480},
+  meteorix:{name:'METEORIX',icon:'🪐',color:'#ff9466',damage:38,fireRate:1.2,bulletSpeed:500,spread:0.02,count:1,pierce:0,size:10,price:1720},
+  quantumarc:{name:'QUANTUM ARC',icon:'🌀',color:'#70a7ff',damage:29,fireRate:0.7,bulletSpeed:1050,spread:0.01,count:1,pierce:3,size:6,price:1950},
+  ghostprotocol:{name:'NC-Ø GHOST PROTOCOL',icon:'👁️',color:'#00ffe1',damage:34,fireRate:0.5,bulletSpeed:980,spread:0.015,count:1,pierce:2,size:7,price:0},
+  lumenrift:{name:'LUMEN RIFT',icon:'✨',color:'#f4a8ff',damage:27,fireRate:0.58,bulletSpeed:930,spread:0.02,count:1,pierce:2,size:6,price:1850}
+};
+
+const G = { state:'auth', player:null, opponent:null, enemies:[], bullets:[], enemyBullets:[], particles:[], drops:[], coins:[], floatTexts:[], wave:0, waveActive:false, spawnQueue:[], spawnTimer:0, score:0, coinsTotal:0, shake:0, time:0, lastTime:0, loopStarted:false, isImba: false };
+const rand = (a,b)=>a+Math.random()*(b-a);
+const randInt = (a,b)=>Math.floor(a+Math.random()*(b-a+1));
+const dist = (x1,y1,x2,y2)=>Math.hypot(x2-x1,y2-y1);
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+const angleTo = (x1,y1,x2,y2)=>Math.atan2(y2-y1,x2-x1);
+const pick = arr=>arr[Math.floor(Math.random()*arr.length)];
+const lerp = (a, b, t) => a + (b - a) * t;
+
+function spawnParticles(x,y,color,count,speed=180,life=0.5){ if (settings.graphics === 'ultra') count = Math.min(80, count * 2); for(let i=0;i<count;i++){ const a=rand(0,Math.PI*2), s=rand(speed*0.3,speed); G.particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life,maxLife:life,color,size:rand(2,4)}); } }
+function spawnNeonBlood(x,y,count=7,power=180){ if(settings.graphics==='low') count=Math.ceil(count*0.55); else if(settings.graphics==='ultra') count=Math.ceil(count*1.35); for(let i=0;i<count;i++){ const a=rand(0,Math.PI*2), s=rand(power*0.25,power); G.particles.push({x:x+rand(-3,3),y:y+rand(-3,3),vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:rand(0.28,0.52),maxLife:0.52,color:pick(['#ff003c','#ff1744','#ff2d55','#ff4d6d']),size:rand(2.5,5.5),blood:true}); } }
+function spawnFloatText(x,y,text,color){ G.floatTexts.push({x,y,text,color,life:0.8,maxLife:0.8,vy:-50}); }
+function shake(a){ G.shake=Math.max(G.shake,a); }
+let lastHp = -1;
+function updateHUD(){ const p=G.player; if(!p)return; if (p.hp !== lastHp) { lastHp = p.hp; UI.hpFill.style.width=clamp(p.hp/p.maxHp,0,1)*100+'%'; UI.hpText.textContent=Math.ceil(p.hp)+' / '+p.maxHp; } UI.score.textContent='⚔️ '+G.score; UI.coins.textContent='💰 '+G.coinsTotal; UI.wave.textContent='Волна '+Math.max(1,G.wave); }
+
+function isPositionFree(x, y, radius) {
+  if (x - radius < 0 || x + radius > MAP_WIDTH || y - radius < 0 || y + radius > MAP_HEIGHT) return false;
+  for (const w of walls) { if (x + radius > w.x - 10 && x - radius < w.x + w.w + 10 && y + radius > w.y - 10 && y - radius < w.y + w.h + 10) return false; }
+  return true;
+}
+
+let authToken = localStorage.getItem('neon_token');
+let myUser = null;
+function refreshGoldBalance(value){const n=Number(value??myUser?.gold??0)||0;const el=document.getElementById('goldBalance');if(el)el.textContent='🪙 GOLD: '+n;if(myUser)myUser.gold=n;} let socket = null; let myRoomId = null; let isMultiplayer = false;
+let settings = { graphics: localStorage.getItem('neon_graphics') || 'medium', sound: true, leftStick: true };
+let selectedClass = 'assault'; let selectedMap = 'ruins';
+
+async function apiCall(url, body) { 
+  try { const res = await fetch(SERVER_URL + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await res.json(); } 
+  catch (e) { return { error: 'Ошибка сети: ' + e.message }; }
+}
+
+async function handleAuth(isRegister) {
+  const username = UI.authUser.value.trim(); const password = UI.authPass.value;
+  if (!username || !password) return; UI.authError.textContent = 'Загрузка...';
+  const result = await apiCall(isRegister ? '/api/register' : '/api/login', { username, password });
+  if (result.error) { UI.authError.textContent = result.error; return; }
+  localStorage.setItem('neon_token', result.token); authToken = result.token; myUser = result; refreshGoldBalance(result.gold);
+  connectSocket(); UI.auth.classList.remove('show'); UI.menu.classList.add('show'); UI.welcome.textContent = 'Привет, ' + result.username + '!'; setupStaffTools();
+  const dbBtn = document.getElementById('downloadDbBtn'); if (dbBtn) dbBtn.style.display = myUser.role === 'creator' ? 'block' : 'none';
+  if (myUser.role === 'creator' || myUser.role === 'admin') { UI.imbaBtn.style.display = 'block'; UI.consoleBtn.style.display = 'block'; } else { UI.imbaBtn.style.display = 'none'; UI.consoleBtn.style.display = 'none'; }
+}
+
+
+async function staffApi(path, body=null, method='GET'){
+  const opts={method,headers:{'Authorization':'Bearer '+authToken,'Content-Type':'application/json'}};
+  if(body)opts.body=JSON.stringify(body);
+  const r=await fetch(SERVER_URL+path,opts); const data=await r.json().catch(()=>({error:'Ошибка ответа сервера'}));
+  if(!r.ok)throw new Error(data.error||'Ошибка запроса'); return data;
+}
+function staffLog(message){
+ const el=document.getElementById('staffActionLog'); if(el){el.textContent=message+'\n'+el.textContent;}
+}
+async function refreshStaffPlayers(){
+ const box=document.getElementById('staffPlayersList'); if(!box)return;
+ box.textContent='Загрузка списка игроков...';
+ try{
+  const data=await staffApi('/api/staff/players');
+  box.innerHTML='';
+  data.players.forEach(p=>{
+   const card=document.createElement('div');
+   card.style.cssText='border:1px solid #444;border-radius:8px;padding:9px;margin:6px 0;background:#111;';
+   const status=[p.online?'ONLINE':'OFFLINE',p.banned?'BAN':'',p.check?'ПРОВЕРКА':'',p.flags?'ФЛАГИ: '+p.flags:''].filter(Boolean).join(' · ');
+   const title=document.createElement('div'); title.textContent=p.username+' ['+p.role+'] · lvl '+p.level+' · kills '+p.total_kills+' · '+status; title.style.cssText='font-weight:bold;color:#00eaff;margin-bottom:7px;';
+   card.appendChild(title);
+   const actions=document.createElement('div'); actions.style.cssText='display:flex;gap:5px;flex-wrap:wrap;';
+   function action(label,fn){const b=document.createElement('button');b.className='btn';b.textContent=label;b.style.cssText='padding:7px 10px;font-size:11px;';b.onclick=fn;actions.appendChild(b);}
+   action('НАБЛЮДЕНИЕ',async()=>{try{await staffApi('/api/staff/observe',{target:p.username},'POST');staffLog('Наблюдение включено: '+p.username);}catch(e){staffLog(e.message);}});
+   action('ВЫЗВАТЬ НА ПРОВЕРКУ',async()=>{try{const r=await staffApi('/api/staff/check',{target:p.username},'POST');staffLog('Проверка создана: '+p.username+' #'+r.checkId);refreshStaffPlayers();}catch(e){staffLog(e.message);}});
+   if(p.check)action('ЗАВЕРШИТЬ ПРОВЕРКУ',async()=>{const result=prompt('Итог проверки:','Проверка завершена');if(result===null)return;try{await staffApi('/api/staff/check/'+p.check.id+'/resolve',{result},'POST');staffLog('Проверка завершена: '+p.username);refreshStaffPlayers();}catch(e){staffLog(e.message);}});
+   action('БАН 7 ДНЕЙ',async()=>{const reason=prompt('Причина бана:','Нарушение правил');if(reason===null)return;try{await staffApi('/api/staff/ban',{target:p.username,days:7,reason},'POST');staffLog('Бан выдан: '+p.username);refreshStaffPlayers();}catch(e){staffLog(e.message);}});
+   if(myUser.role==='admin'||myUser.role==='creator'){
+    action('БАН ЗА ЧИТЫ',async()=>{const admitted=confirm('Игрок признал использование читов? ОК = да (60 дней), Отмена = нет (90 дней)');try{const r=await staffApi('/api/staff/ban/cheats',{target:p.username,admitted},'POST');staffLog('Бан за читы: '+p.username+' на '+r.days+' дней');refreshStaffPlayers();}catch(e){staffLog(e.message);}});
+    if(p.banned)action('РАЗБАН',async()=>{try{await staffApi('/api/staff/unban',{target:p.username},'POST');staffLog('Разбанен: '+p.username);refreshStaffPlayers();}catch(e){staffLog(e.message);}});
+   }
+   card.appendChild(actions);box.appendChild(card);
+  });
+  if(!data.players.length)box.textContent='Игроков пока нет.';
+ }catch(e){box.textContent=e.message;}
+}
+async function refreshStaffFlags(){
+ const box=document.getElementById('staffPlayersList'); if(!box)return;
+ try{const data=await staffApi('/api/staff/flags');box.innerHTML='';data.flags.forEach(f=>{const d=document.createElement('div');d.style.cssText='padding:8px;border-bottom:1px solid #444;';d.textContent=f.username+' · '+f.code+' · severity '+f.severity+' · '+f.details;const b=document.createElement('button');b.className='btn';b.textContent='ОТМЕТИТЬ ПРОВЕРЕННЫМ';b.onclick=async()=>{await staffApi('/api/staff/flags/'+f.id+'/review',{},'POST');refreshStaffFlags();};d.appendChild(b);box.appendChild(d);});if(!data.flags.length)box.textContent='Новых подозрительных событий нет.';}catch(e){box.textContent=e.message;}
+}
+function setupStaffTools(){
+ const btn=document.getElementById('staffToolsBtn'),overlay=document.getElementById('staffToolsOverlay');
+ if(!btn||!overlay)return;
+ const allowed=['moderator','admin','creator'].includes(myUser?.role);
+ btn.style.display=allowed?'block':'none';
+ btn.onclick=()=>{overlay.style.display='flex';refreshStaffPlayers();};
+ document.getElementById('staffCloseBtn').onclick=()=>overlay.style.display='none';
+ document.getElementById('staffRefreshBtn').onclick=refreshStaffPlayers;
+ document.getElementById('staffFlagsBtn').onclick=refreshStaffFlags;
+}
+
+async function checkAutoLogin() {
+  if (!authToken) return;
+  try {
+    const res = await fetch(SERVER_URL + '/api/me', { headers: { 'Authorization': 'Bearer ' + authToken } });
+    const user = await res.json();
+    if (user.error) { localStorage.removeItem('neon_token'); authToken = null; } 
+    else { myUser = user; refreshGoldBalance(user.gold); connectSocket(); UI.auth.classList.remove('show'); UI.menu.classList.add('show'); UI.welcome.textContent = 'Привет, ' + user.username + '!'; setupStaffTools();
+      const dbBtn = document.getElementById('downloadDbBtn'); if (dbBtn) dbBtn.style.display = myUser.role === 'creator' ? 'block' : 'none'; 
+      if (myUser.role === 'creator' || myUser.role === 'admin') { UI.imbaBtn.style.display = 'block'; UI.consoleBtn.style.display = 'block'; } else { UI.imbaBtn.style.display = 'none'; UI.consoleBtn.style.display = 'none'; }
+    }
+  } catch (e) { console.log('Ошибка автовхода', e); }
+}
+
+UI.loginBtn.addEventListener('click', () => handleAuth(false));
+UI.registerBtn.addEventListener('click', () => handleAuth(true));
+
+function logoutAccount() {
+  if (!confirm('Выйти из аккаунта?')) return;
+  if (socket) { socket.removeAllListeners(); socket.disconnect(); socket = null; }
+  localStorage.removeItem('neon_token');
+  authToken = null; myUser = null; myRoomId = null; isMultiplayer = false; const dbBtn = document.getElementById('downloadDbBtn'); if (dbBtn) dbBtn.style.display = 'none';
+  UI.menu.classList.remove('show'); UI.auth.classList.add('show');
+  UI.authUser.value = ''; UI.authPass.value = ''; UI.authError.textContent = '';
+  UI.imbaBtn.style.display = 'none'; UI.consoleBtn.style.display = 'none';
+  G.state = 'auth';
+}
+UI.logoutBtn.addEventListener('click', logoutAccount);
+
+function connectSocket() {
+  socket = io(SERVER_URL, { auth: { token: authToken } });
+
+  socket.on('nuac_check_started',info=>{
+    alert('⚠️ ПРОВЕРКА НА ЧИТЫ\n\nПризнание сокращает срок бана на 30 дней.\nПодтверждённые читы без признания — бан на 3 месяца.\nВыход из проверки — бан на 1 неделю.\n\nПричина: '+(info?.reason||'Проверка NUAC'));
+    socket.emit('nuac_check_ack');
+    if(confirm('Проверка активна. Нажатие «ОК» означает выход из проверки и бан на 7 дней. Нажмите «Отмена», чтобы остаться на проверке.'))socket.emit('nuac_check_exit');
+  });
+  socket.on('nuac_check_resolved',info=>alert('Проверка NUAC завершена: '+(info?.result||'решение стаффа')));
+  socket.on('nuac_banned',info=>alert('АККАУНТ ЗАБЛОКИРОВАН\n'+(info?.reason||'Нарушение правил')));
+  socket.on('nuac_observe_enabled',info=>console.log('NUAC: наблюдение включено стаффом',info?.by));
+  socket.on('nuac_observation_update',info=>{console.log('NUAC observation',info);staffLog('НАБЛЮДЕНИЕ '+info.username+': x='+info.state.x+' y='+info.state.y+' hp='+info.state.health+' weapon='+info.state.weapon);});
+  socket.on('connect_error', (err) => { alert('Ошибка: ' + err.message); if (err.message.includes('токен')) { localStorage.removeItem('neon_token'); location.reload(); } });
+  socket.on('room_created', ({ roomId }) => { myRoomId = roomId; isMultiplayer = true; UI.lobbyCode.textContent = roomId; UI.startMatchBtn.style.display = 'block'; UI.menu.classList.remove('show'); UI.lobby.classList.add('show'); });
+  socket.on('room_joined', ({ roomId, messages }) => { myRoomId = roomId; isMultiplayer = true; UI.lobbyCode.textContent = roomId; UI.startMatchBtn.style.display = 'none'; UI.menu.classList.remove('show'); UI.lobby.classList.add('show'); messages.forEach(m => addChatMessage(m)); });
+  socket.on('game_start', () => { isMultiplayer = true; startGame(); UI.lobby.classList.remove('show'); });
+  socket.on('players_update', (players) => { renderPlayers(players); UI.lobbyPlayers.innerHTML = ''; players.forEach(p => { UI.lobbyPlayers.innerHTML += '<div style="margin: 5px 0; color: ' + p.color + ';">' + p.name + ' · ' + (p.team||'NEON') + ' (' + p.role + ')</div>'; }); });
+  socket.on('opponent_update', (data) => { G.opponent = data; });
+  socket.on('opponent_shoot', (b) => { G.enemyBullets.push({ x:b.x, y:b.y, vx:b.vx, vy:b.vy, r:4, damage:10, color:'#ff0055', life:2 }); });
+  socket.on('chat_message', addChatMessage);
+  socket.on('error_msg', msg => alert(msg));
+  socket.on('kicked', () => { alert('Тебя кикнули'); location.reload(); });
+  socket.on('update_crystals', (newCrystals) => { myUser.crystals = newCrystals; if (UI.metaCrystals) UI.metaCrystals.textContent = '💎 Кристаллы: ' + newCrystals; alert('Баланс обновлен: ' + newCrystals + ' 💎'); });
+}
+
+UI.createBtn.addEventListener('click', () => { if(socket) socket.emit('create_room'); });
+UI.joinBtn.addEventListener('click', () => { const id = UI.roomInput.value.trim().toUpperCase(); if (id && socket) socket.emit('join_room', { roomId: id }); });
+UI.startMatchBtn.addEventListener('click', () => { if (socket && myRoomId) socket.emit('start_game', { roomId: myRoomId }); });
+UI.leaveLobbyBtn.addEventListener('click', () => { location.reload(); });UI.singleBtn.addEventListener('click', () => { UI.menu.classList.remove('show'); UI.classOverlay.classList.add('show'); });
+UI.classTank.addEventListener('click', () => { selectedClass = 'tank'; UI.classOverlay.classList.remove('show'); UI.mapOverlay.classList.add('show'); });
+UI.classAssault.addEventListener('click', () => { selectedClass = 'assault'; UI.classOverlay.classList.remove('show'); UI.mapOverlay.classList.add('show'); });
+UI.classSniper.addEventListener('click', () => { selectedClass = 'sniper'; UI.classOverlay.classList.remove('show'); UI.mapOverlay.classList.add('show'); });
+UI.classBackBtn.addEventListener('click', () => { UI.classOverlay.classList.remove('show'); UI.menu.classList.add('show'); });
+
+function setupMap(mapId) {
+  selectedMap = mapId; walls = [];
+  if (mapId === 'ruins') { MAP_WIDTH = 2000; MAP_HEIGHT = 2000; walls.push({x: 400, y: 400, w: 200, h: 50}, {x: 800, y: 300, w: 50, h: 300}, {x: 1200, y: 600, w: 300, h: 50}, {x: 500, y: 1000, w: 100, h: 200}); }
+  else if (mapId === 'arena') { MAP_WIDTH = 1500; MAP_HEIGHT = 1500; walls.push({x: 700, y: 700, w: 100, h: 100}, {x: 300, y: 300, w: 150, h: 150}, {x: 1000, y: 1000, w: 150, h: 150}); }
+  else if (mapId === 'cave') { MAP_WIDTH = 2500; MAP_HEIGHT = 2500; walls.push({x: 500, y: 500, w: 200, h: 200}, {x: 1500, y: 1000, w: 300, h: 100}, {x: 800, y: 1800, w: 100, h: 300}, {x: 2000, y: 500, w: 50, h: 400}); }
+  isMultiplayer = false; startGame();
+}
+UI.mapRuins.addEventListener('click', () => { UI.mapOverlay.classList.remove('show'); setupMap('ruins'); });
+UI.mapArena.addEventListener('click', () => { UI.mapOverlay.classList.remove('show'); setupMap('arena'); });
+UI.mapCave.addEventListener('click', () => { UI.mapOverlay.classList.remove('show'); setupMap('cave'); });
+UI.mapBackBtn.addEventListener('click', () => { UI.mapOverlay.classList.remove('show'); UI.classOverlay.classList.add('show'); });
+
+UI.settingsBtn.addEventListener('click', () => { UI.pauseOverlay.classList.remove('show'); UI.settingsOverlay.classList.add('show'); });
+UI.closeSettingsBtn.addEventListener('click', () => { UI.settingsOverlay.classList.remove('show'); UI.pauseOverlay.classList.add('show'); });
+function refreshGraphicsLabel() {
+  const labels = { low: 'ГРАФИКА: НИЗКАЯ', medium: 'ГРАФИКА: СРЕДНЯЯ', high: 'ГРАФИКА: ВЫСОКАЯ', ultra: 'ГРАФИКА: УЛЬТРА ✦' };
+  UI.toggleGraphicsBtn.textContent = labels[settings.graphics] || labels.medium;
+}
+refreshGraphicsLabel();
+UI.toggleGraphicsBtn.addEventListener('click', () => {
+  const order = ['medium', 'high', 'ultra', 'low'];
+  settings.graphics = order[(order.indexOf(settings.graphics) + 1) % order.length];
+  localStorage.setItem('neon_graphics', settings.graphics);
+  refreshGraphicsLabel();
+});
+UI.toggleSoundBtn.addEventListener('click', () => { settings.sound = !settings.sound; UI.toggleSoundBtn.textContent = 'ЗВУК: ' + (settings.sound ? 'ВКЛ' : 'ВЫКЛ'); });
+UI.toggleStickBtn.addEventListener('click', () => { settings.leftStick = !settings.leftStick; UI.toggleStickBtn.textContent = 'ДЖОЙСТИК: ' + (settings.leftStick ? 'СЛЕВА' : 'СПРАВА'); });
+
+UI.metaBtn.addEventListener('click', () => { if (!myUser) return; UI.menu.classList.remove('show'); UI.metaOverlay.classList.add('show'); UI.metaCrystals.textContent = '💎 Кристаллы: ' + (myUser.crystals || 0); });
+UI.closeMetaBtn.addEventListener('click', () => { UI.metaOverlay.classList.remove('show'); UI.menu.classList.add('show'); });
+UI.buyHpBtn.addEventListener('click', () => buyMetaUpgrade('hp', 5));
+UI.buyDmgBtn.addEventListener('click', () => buyMetaUpgrade('dmg', 10));
+async function buyMetaUpgrade(upgId, cost) {
+  if (!myUser || (myUser.crystals || 0) < cost) return alert('Не хватает кристаллов!');
+  const res = await fetch(SERVER_URL + '/api/buy_upg', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: authToken, upgId, cost }) });
+  const data = await res.json(); if (data.error) return alert(data.error);
+  myUser = data; UI.metaCrystals.textContent = '💎 Кристаллы: ' + myUser.crystals; alert('Улучшение куплено!');
+}
+
+const WEAPON_CATALOG = [
+  {id:'shotgun',name:'ФОТОННЫЙ ДРОБОВИК',icon:'💥',price:150,desc:'Пять мощных зарядов за выстрел'},
+  {id:'smg',name:'НЕОНОВЫЙ SMG',icon:'🔥',price:220,desc:'Очень высокая скорострельность'},
+  {id:'sniper',name:'ВЕКТОРНЫЙ СНАЙПЕР',icon:'🎯',price:350,desc:'Точный пробивающий выстрел'},
+  {id:'rocket',name:'РАКЕТНИЦА NOVA',icon:'🚀',price:500,desc:'Взрывной урон по области'},
+  {id:'laser',name:'ПЛАЗМЕННЫЙ ЛАЗЕР',icon:'⚡',price:650,desc:'Непрерывный поток энергии'},
+  {id:'tesla',name:'TESLA STORM',icon:'🌩️',price:850,desc:'Электрические разряды по врагам'},
+  {id:'minigun',name:'VOID MINIGUN',icon:'🌀',price:1000,desc:'Шквал быстрых снарядов'},
+  {id:'plasmacutter',name:'PLASMA CUTTER X',icon:'🟣',price:1200,desc:'Четыре плазменных заряда'},
+  {id:'ioncannon',name:'ION CANNON',icon:'💠',price:1600,desc:'Тяжёлый ионный снаряд'},
+  {id:'voidreaper',name:'VOID REAPER',icon:'🌌',price:2200,desc:'Элитный энергетический модуль'},
+  {id:'arcpulse',name:'ARC PULSE',icon:'⚡',price:420,desc:'Быстрый импульс энергии'},
+  {id:'novaburst',name:'NOVA BURST',icon:'🌟',price:560,desc:'Тройной световой залп'},
+  {id:'cryowave',name:'CRYO WAVE',icon:'❄️',price:620,desc:'Холодная волна энергии'},
+  {id:'prismray',name:'PRISM RAY',icon:'💎',price:740,desc:'Пронзающий луч-призма'},
+  {id:'sunflare',name:'SUN FLARE',icon:'☀️',price:880,desc:'Солнечный энергетический импульс'},
+  {id:'shadowbyte',name:'SHADOW BYTE',icon:'🖤',price:960,desc:'Компактный теневой разряд'},
+  {id:'stormcall',name:'STORM CALL',icon:'🌩️',price:1080,desc:'Двойной электрический импульс'},
+  {id:'echoblaster',name:'ECHO BLASTER',icon:'🔊',price:1160,desc:'Резонансная волна'},
+  {id:'starfall',name:'STARFALL',icon:'☄️',price:1280,desc:'Звёздный заряд'},
+  {id:'fluxdriver',name:'FLUX DRIVER',icon:'🧲',price:1380,desc:'Сфокусированный поток'},
+  {id:'auroracore',name:'AURORA CORE',icon:'🌈',price:1480,desc:'Переливающийся импульс'},
+  {id:'meteorix',name:'METEORIX',icon:'🪐',price:1720,desc:'Тяжёлый игровой энергетический заряд'},
+  {id:'quantumarc',name:'QUANTUM ARC',icon:'🌀',price:1950,desc:'Квантовый дуговой импульс'},
+  {id:'ghostprotocol',name:'NC-Ø GHOST PROTOCOL',icon:'👁️',price:0,desc:'Секретная коллекционная награда — открывается пасхалкой'},
+  {id:'lumenrift',name:'LUMEN RIFT',icon:'✨',price:1850,desc:'Световой разлом с пробивающим импульсом'}
+];
+
+async function openWeaponShop() {
+  if (!myUser || !authToken) return alert('Сначала войди в аккаунт!');
+  UI.menu.classList.remove('show'); UI.weaponShopOverlay.classList.add('show');
+  UI.weaponShopList.innerHTML = '<div style="color:#00ffff;text-align:center;padding:20px;">ЗАГРУЗКА АРСЕНАЛА...</div>';
+  try {
+    const res = await fetch(SERVER_URL + '/api/shop/weapons', {headers:{'Authorization':'Bearer ' + authToken}});
+    const data = await res.json(); if (!res.ok || data.error) throw new Error(data.error || 'Ошибка магазина');
+    myUser = {...myUser, ...data.user};
+    UI.weaponShopBalance.textContent = '💎 Кристаллы: ' + (myUser.crystals || 0);
+    const owned = new Set(myUser.owned_weapons || ['pistol']);
+    UI.weaponShopList.innerHTML = WEAPON_CATALOG.map(w => {
+      const has = owned.has(w.id), equipped = myUser.equipped_weapon === w.id;
+      const action = has ? (equipped ? 'ЭКИПИРОВАНО' : 'ЭКИПИРОВАТЬ') : (w.id==='ghostprotocol' ? 'СЕКРЕТНАЯ ПАСХАЛКА' : ('КУПИТЬ · 💎 ' + w.price));
+      return `<div style="border:1px solid ${equipped?'#00ff88':'#8b35ff'};border-radius:12px;padding:12px;background:linear-gradient(110deg,#09091b,#15102c);box-shadow:0 0 12px ${equipped?'#00ff8844':'#8b35ff33'};display:flex;gap:10px;align-items:center;">
+        <div style="font-size:30px;width:42px;text-align:center;">${w.icon}</div><div style="flex:1;min-width:0;"><b style="color:#fff;">${w.name}</b><div style="font-size:12px;color:#aab;">${w.desc}</div></div>
+        <button class="btn" style="font-size:11px;padding:9px 10px;margin:0;white-space:nowrap;${equipped?'border-color:#00ff88;color:#00ff88;':''}" ${(equipped || (!has && w.id==='ghostprotocol'))?'disabled':''} onclick="weaponShopAction('${w.id}')">${action}</button></div>`;
+    }).join('');
+  } catch(e) { UI.weaponShopList.innerHTML = '<div style="color:#ff5577;text-align:center;padding:20px;">' + e.message + '<br>Проверь, что серверный патч магазина установлен.</div>'; }
+}
+
+window.weaponShopAction = async function(id) {
+  const owned = new Set(myUser.owned_weapons || ['pistol']);
+  const endpoint = owned.has(id) ? '/api/shop/equip' : '/api/shop/buy';
+  try {
+    const res = await fetch(SERVER_URL + endpoint, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:authToken,weaponId:id})});
+    const data = await res.json(); if (!res.ok || data.error) return alert(data.error || 'Покупка не удалась');
+    myUser = {...myUser, ...data.user};
+    UI.weaponShopBalance.textContent = '💎 Кристаллы: ' + (myUser.crystals || 0);
+    await openWeaponShop();
+    if (G.player) { G.player.ownedWeapons = [...new Set(['pistol', ...(myUser.owned_weapons || [])])]; G.player.weapon = myUser.equipped_weapon || G.player.weapon; }
+    alert(data.message || 'Арсенал обновлён!');
+  } catch(e) { alert('Ошибка сети: ' + e.message); }
+};
+UI.weaponShopBtn.addEventListener('click', openWeaponShop);
+UI.closeWeaponShopBtn.addEventListener('click', () => { UI.weaponShopOverlay.classList.remove('show'); UI.menu.classList.add('show'); });
+
+
+// ===== GOLD STORE UI =====
+let goldShopData=null, goldShopTab='all';
+const goldShopNames={weapon_skin:'Скины оружия',armor_skin:'Скины брони',profile:'Профили',title:'Титулы',exclusive:'Эксклюзивы'};
+const goldShopRarity={common:'ОБЫЧНЫЙ',rare:'РЕДКИЙ',epic:'ЭПИЧЕСКИЙ',legendary:'ЛЕГЕНДАРНЫЙ'};
+function goldShopEscape(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function goldShopRequest(path,body={}){const r=await fetch(SERVER_URL+path,{method:body&&Object.keys(body).length?'POST':'GET',headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},...(body&&Object.keys(body).length?{body:JSON.stringify({...body,token:authToken})}:{})});const d=await r.json();if(!r.ok||d.error)throw new Error(d.error||'Ошибка магазина');return d;}
+async function openGoldStore(tab='all'){
+ if(!authToken||!myUser)return alert('Сначала войди в аккаунт');
+ goldShopTab=tab;UI.menu.classList.remove('show');UI.goldShopOverlay.classList.add('show');UI.goldShopList.innerHTML='<div style="color:#ffd700;text-align:center;padding:25px;">ЗАГРУЗКА GOLD STORE...</div>';
+ try{goldShopData=await goldShopRequest('/api/gold-shop');myUser.gold=goldShopData.gold;refreshGoldBalance(goldShopData.gold);renderGoldStore();}
+ catch(e){UI.goldShopList.innerHTML='<div style="color:#ff6688;padding:20px;">'+goldShopEscape(e.message)+'</div>';}
+}
+function renderGoldStore(){
+ if(!goldShopData)return;UI.goldShopBalance.textContent='🪙 GOLD: '+goldShopData.gold;
+ document.querySelectorAll('#goldShopTabs [data-gold-tab]').forEach(b=>{const active=b.dataset.goldTab===goldShopTab;b.style.borderColor=active?'#ffd700':'#555';b.style.color=active?'#ffd700':'#ddd';});
+ const owned=new Set(goldShopData.owned||[]),equipped=new Map((goldShopData.equipped||[]).map(x=>[x.category,x.item_id]));let cards=[];
+ const card=(item,inventory=false)=>{const has=owned.has(item.id),on=equipped.get(item.category)===item.id;return `<div style="border:1px solid ${on?'#00ff88':'#8056c9'};border-radius:12px;padding:12px;background:linear-gradient(130deg,#09091b,#17102b);display:flex;flex-direction:column;gap:8px;min-height:145px;"><div style="display:flex;justify-content:space-between;gap:8px;"><b style="color:#fff;">${goldShopEscape(item.name)}</b><span style="font-size:10px;color:#ffd700;">${goldShopEscape(goldShopRarity[item.rarity]||'')}</span></div><div style="font-size:12px;color:#aab;flex:1;">${goldShopEscape(item.description||goldShopNames[item.category]||'Косметический предмет')}</div><div style="font-size:12px;color:#ffd700;">${Number(item.price)||0} GOLD</div>${has?`<button class="btn" style="margin:0;border-color:${on?'#00ff88':'#65eaff'};color:${on?'#00ff88':'#65eaff'};" ${on?'disabled':''} onclick="goldShopEquip('${goldShopEscape(item.id)}')">${on?'ЭКИПИРОВАНО':'ЭКИПИРОВАТЬ'}</button>`:`<button class="btn gold" style="margin:0;" onclick="goldShopBuy('${goldShopEscape(item.id)}')">КУПИТЬ</button>`}</div>`;};
+ if(goldShopTab==='crates'){
+  cards=(goldShopData.crates||[]).map(c=>`<div style="border:1px solid #ffd700;border-radius:12px;padding:14px;background:linear-gradient(130deg,#17102b,#09091b);display:flex;flex-direction:column;gap:10px;"><div style="font-size:32px;text-align:center;">🎁</div><b style="color:#ffd700;text-align:center;">${goldShopEscape(c.name)}</b><div style="font-size:12px;color:#bbc;text-align:center;">Случайный косметический предмет. Дубликат компенсируется 15 GOLD.</div><div style="color:#ffd700;text-align:center;">${c.price} GOLD</div><button class="btn gold" onclick="goldShopOpenCrate('${goldShopEscape(c.id)}')">ОТКРЫТЬ</button></div>`);
+ }else if(goldShopTab==='inventory'){
+  cards=goldShopData.items.filter(i=>owned.has(i.id)).map(i=>card(i,true));
+  if(!cards.length)cards=['<div style="color:#aaa;text-align:center;padding:25px;">Инвентарь пока пуст. Загляни в магазин!</div>'];
+ }else{
+  cards=goldShopData.items.filter(i=>goldShopTab==='all'||i.category===goldShopTab).map(i=>card(i));
+  if(!cards.length)cards=['<div style="color:#aaa;text-align:center;padding:25px;">В этой категории пока нет товаров.</div>'];
+ }
+ UI.goldShopList.innerHTML=cards.join('');
+}
+window.goldShopBuy=async function(id){try{const d=await goldShopRequest('/api/gold-shop/buy',{itemId:id});UI.goldShopMessage.textContent='✅ Куплено: '+d.item.name;await openGoldStore(goldShopTab);}catch(e){UI.goldShopMessage.textContent='❌ '+e.message;}};
+window.goldShopEquip=async function(id){try{await goldShopRequest('/api/gold-shop/equip',{itemId:id});UI.goldShopMessage.textContent='✅ Предмет экипирован';await openGoldStore(goldShopTab);}catch(e){UI.goldShopMessage.textContent='❌ '+e.message;}};
+window.goldShopOpenCrate=async function(id){if(!confirm('Открыть контейнер? GOLD будет списана.'))return;try{const d=await goldShopRequest('/api/gold-shop/open-crate',{crateId:id});UI.goldShopMessage.textContent=d.duplicate?'Дубликат: '+d.item.name+' · компенсация +'+d.refund+' GOLD':'🎉 Выпало: '+d.item.name;await openGoldStore('crates');}catch(e){UI.goldShopMessage.textContent='❌ '+e.message;}};
+UI.goldShopBtn.addEventListener('click',()=>openGoldStore());
+UI.goldShopCloseBtn.addEventListener('click',()=>{UI.goldShopOverlay.classList.remove('show');UI.menu.classList.add('show');});
+document.querySelectorAll('#goldShopTabs [data-gold-tab]').forEach(b=>b.addEventListener('click',()=>{goldShopTab=b.dataset.goldTab;renderGoldStore();}));
+
+
+UI.promoBtn.addEventListener('click', () => { UI.menu.classList.remove('show'); UI.promoOverlay.classList.add('show'); });
+UI.closePromoBtn.addEventListener('click', () => { UI.promoOverlay.classList.remove('show'); UI.menu.classList.add('show'); });
+UI.activatePromoBtn.addEventListener('click', async () => {
+  const code = UI.promoInput.value.trim().toUpperCase();
+  if (!code) return alert('Введи код!');
+  const res = await fetch(SERVER_URL + '/api/gold/activate-promo', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + authToken }, body: JSON.stringify({ code }) });
+  const data = await res.json();
+  if (data.error) alert('❌ ' + data.error);
+  else { refreshGoldBalance(data.gold); alert('🎉 Промокод активирован! +' + data.earned + ' GOLD'); UI.promoInput.value = ''; UI.promoOverlay.classList.remove('show'); UI.menu.classList.add('show'); }
+});
+
+UI.imbaBtn.addEventListener('click', () => { G.isImba = !G.isImba; if (G.isImba) { UI.imbaBtn.textContent = 'ИМБА ВКЛЮЧЕНА (1000HP)'; UI.imbaBtn.style.color = '#00ff00'; UI.imbaBtn.style.borderColor = '#00ff00'; } else { UI.imbaBtn.textContent = 'ВКЛЮЧИТЬ ИМБУ (ЧИТ)'; UI.imbaBtn.style.color = '#ff0055'; UI.imbaBtn.style.borderColor = '#ff0055'; } });
+
+UI.consoleBtn.addEventListener('click', () => { UI.menu.classList.remove('show'); UI.consoleOverlay.classList.add('show'); UI.consoleLog.innerHTML = '> Консоль готова. Введи /help для списка команд.\n'; });
+UI.closeConsoleBtn.addEventListener('click', () => { UI.consoleOverlay.classList.remove('show'); UI.menu.classList.add('show'); });
+UI.consoleInput.addEventListener('keydown', async (e) => {
+  if (e.key !== 'Enter' || !e.target.value.trim()) return;
+  const cmd=e.target.value.trim(); UI.consoleLog.innerHTML += '> '+cmd+'\n'; e.target.value='';
+  const args=cmd.split(/\s+/); const command=args[0].toLowerCase();
+  const log=(msg)=>{UI.consoleLog.innerHTML+=msg+'\n';UI.consoleLog.scrollTop=UI.consoleLog.scrollHeight;};
+  const post=async(path,body={})=>{const r=await fetch(SERVER_URL+path,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},body:JSON.stringify({...body,token:authToken})});return r.json();};
+  try {
+    if(command==='/crystals'){
+      const target=args[1],amount=Number(args[2]); if(!target||!Number.isInteger(amount)||amount<=0)return log('❌ /crystals <ник> <кол-во>');
+      const d=await post('/api/admin/crystals',{target,amount});log(d.error?'❌ '+d.error:'✅ '+target+' получил '+amount+' 💎');
+    } else if(command==='/role'){
+      const target=args[1],role=args[2];if(!target||!role)return log('❌ /role <ник> <роль>');
+      const d=await post('/api/admin/role',{target,role});log(d.error?'❌ '+d.error:'✅ '+target+' теперь '+role);
+    } else if(command==='/createpromo'){
+      const amount=Number(args[1]);if(!Number.isInteger(amount)||amount<=0)return log('❌ /createpromo <кол-во кристаллов>');
+      const d=await post('/api/admin/createpromo',{amount});log(d.error?'❌ '+d.error:'✅ Старый промокод: '+d.code+' ('+amount+' 💎)');
+    } else if(command==='/deletecode'){
+      const code=args[1];if(!code)return log('❌ /deletecode <КОД>');
+      const d=await post('/api/admin/deletepromo',{code});log(d.error?'❌ '+d.error:'✅ Кристальный промокод '+code+' удалён');
+    } else if(command==='/promogold'){
+      const action=(args[1]||'').toLowerCase();
+      if(action==='create'){
+        const name=args[2],amount=Number(args[3]),maxUses=Number(args[4]);
+        if(!name||!Number.isInteger(amount)||!Number.isInteger(maxUses))return log('❌ /promogold create <название> <кол-во_GOLD> <лимит>');
+        const d=await post('/api/admin/gold-promo',{name,amount,maxUses});log(d.error?'❌ '+d.error:'✅ GOLD-промокод '+d.code+' создан: '+d.amount+' GOLD, использований: '+d.maxUses);
+      } else if(action==='list'){
+        const d=await post('/api/admin/gold-promo/list');if(d.error)return log('❌ '+d.error);
+        if(!d.promos?.length)return log('📭 GOLD-промокодов пока нет');
+        d.promos.forEach(p=>log('🎟 '+p.code+' — '+p.amount+' GOLD | '+p.uses+'/'+p.maxUses));
+      } else if(action==='info'){
+        const name=args[2];if(!name)return log('❌ /promogold info <название>');
+        const d=await post('/api/admin/gold-promo/info',{name});if(d.error)return log('❌ '+d.error);const p=d.promo;log('ℹ️ '+p.code+': '+p.amount+' GOLD, использовано '+p.uses+' из '+p.maxUses);
+      } else if(action==='delete'){
+        const name=args[2];if(!name)return log('❌ /promogold delete <название>');
+        const d=await post('/api/admin/gold-promo/delete',{name});log(d.error?'❌ '+d.error:'🗑 GOLD-промокод '+name.toUpperCase()+' удалён');
+      } else log('📋 /promogold create <название> <GOLD> <лимит> | list | info <название> | delete <название>');
+    } else if(command==='/shopadmin'){
+      const action=(args[1]||'').toLowerCase();
+      if(action==='add'){
+        const [id,name,price,category,rarity]=args.slice(2);if(!id||!name||!price||!category||!rarity)return log('❌ /shopadmin add <id> <name> <price> <category> <rarity>');
+        const d=await post('/api/admin/shop/add',{id,name,price:Number(price),category,rarity,description:name});log(d.error?'❌ '+d.error:'✅ Товар '+id+' добавлен');
+      }else if(action==='remove'){
+        const id=args[2];if(!id)return log('❌ /shopadmin remove <id>');const d=await post('/api/admin/shop/remove',{id});log(d.error?'❌ '+d.error:'🗑 Товар '+id+' скрыт из магазина');
+      }else if(action==='price'){
+        const id=args[2],price=Number(args[3]);if(!id||!Number.isInteger(price))return log('❌ /shopadmin price <id> <цена>');const d=await post('/api/admin/shop/price',{id,price});log(d.error?'❌ '+d.error:'✅ Цена '+id+' изменена на '+price+' GOLD');
+      }else if(action==='list'){
+        const d=await post('/api/admin/shop/list');if(d.error)return log('❌ '+d.error);d.items.forEach(i=>log((i.active?'🟢':'⚫')+' '+i.id+' | '+i.name+' | '+i.price+' GOLD | '+i.category+' | '+i.rarity));
+      }else log('📋 /shopadmin add <id> <name> <price> <category> <rarity> | remove <id> | price <id> <цена> | list');
+    } else if(command==='/help'){
+      log('📋 /crystals <ник> <кол-во> | /role <ник> <роль> | /createpromo <кристаллы> | /deletecode <код>');
+      log('🛒 /shopadmin add <id> <name> <price> <category> <rarity> | remove <id> | price <id> <цена> | list');
+      log('🪙 GOLD: /promogold create <название> <GOLD> <лимит> | /promogold list | /promogold info <название> | /promogold delete <название>');
+    } else log('❌ Неизвестная команда. Введи /help');
+  } catch(err){log('❌ Ошибка запроса: '+err.message);}
+});
+
+UI.pauseBtn.addEventListener('click', () => { if (G.state === 'playing') { G.state = 'paused'; UI.pauseOverlay.classList.add('show'); UI.pauseBtn.textContent = '▶'; stick.dx = 0; stick.dy = 0; hideStick(); } else if (G.state === 'paused') { G.state = 'playing'; UI.pauseOverlay.classList.remove('show'); UI.pauseBtn.textContent = '⏸'; } });
+UI.resumeBtn.addEventListener('click', () => { G.state = 'playing'; UI.pauseOverlay.classList.remove('show'); UI.pauseBtn.textContent = '⏸'; });
+UI.exitToMenuBtn.addEventListener('click', () => { location.reload(); });function createPlayer() { 
+  let spawnX = MAP_WIDTH / 2, spawnY = MAP_HEIGHT / 2;
+  let safe = false, attempts = 0;
+  while (!safe && attempts < 50) {
+    if (isPositionFree(spawnX, spawnY, 20)) { safe = true; } 
+    else { spawnX = MAP_WIDTH / 2 + rand(-300, 300); spawnY = MAP_HEIGHT / 2 + rand(-300, 300); }
+    attempts++;
+  }
+  if (!safe) { spawnX = 50; spawnY = 50; }
+  
+  const bonusHp = (myUser && myUser.upg_hp) ? myUser.upg_hp * 20 : 0;
+  const bonusDmg = (myUser && myUser.upg_dmg) ? 1 + (myUser.upg_dmg * 0.05) : 1;
+  
+  let baseHp = 100, baseSpeed = 230, baseDmg = 1;
+  if (selectedClass === 'tank') { baseHp = 150; baseSpeed = 180; baseDmg = 0.9; }
+  else if (selectedClass === 'sniper') { baseHp = 70; baseSpeed = 260; baseDmg = 1.5; }
+  else { baseHp = 100; baseSpeed = 230; baseDmg = 1.1; }
+
+  return { 
+    x: spawnX, y: spawnY, r:16, 
+    hp: (G.isImba ? 1000 : baseHp) + bonusHp, maxHp: (G.isImba ? 1000 : baseHp) + bonusHp, 
+    speed: baseSpeed, aimAngle:0, weapon: G.isImba ? 'blackhole' : ((myUser && myUser.equipped_weapon) || 'pistol'), ownedWeapons: (myUser && Array.isArray(myUser.owned_weapons) ? [...new Set(['pistol', ...myUser.owned_weapons])] : ['pistol']), 
+    fireCd:0, firing:false, dmgMul: (G.isImba ? 5 : baseDmg) * bonusDmg, fireRateMul: G.isImba ? 2 : 1, speedMul:1, coinMul:1, 
+    regen:0, vampire:0, shield:0, critChance:0.1, heat:0, overheat:false, aimBotCharges:3, aimBotCd:0, aimBotActive:0, hitFlash:0, recoil:0, tripleShot:0 
+  }; 
+}
+
+const stick = { active:false, id:null, baseX:0, baseY:0, dx:0, dy:0, maxDist:60 };
+function showStick(x,y){ UI.stickBase.style.display='block'; UI.stickKnob.style.display='block'; UI.stickBase.style.left=(x-60)+'px'; UI.stickBase.style.top=(y-60)+'px'; UI.stickKnob.style.left=(x-25)+'px'; UI.stickKnob.style.top=(y-25)+'px'; }
+function moveKnob(x,y){ UI.stickKnob.style.left=(x-25)+'px'; UI.stickKnob.style.top=(y-25)+'px'; }
+function hideStick(){ UI.stickBase.style.display='none'; UI.stickKnob.style.display='none'; }
+
+canvas.addEventListener('touchstart', e=>{ if(G.state!=='playing')return; for(const t of e.changedTouches){ if((settings.leftStick && t.clientX<W*0.5) || (!settings.leftStick && t.clientX>W*0.5)){ if(!stick.active){ stick.active=true; stick.id=t.identifier; stick.baseX=t.clientX; stick.baseY=t.clientY; showStick(t.clientX,t.clientY); e.preventDefault(); } } } }, {passive:false});
+canvas.addEventListener('touchmove', e=>{ if(!stick.active||G.state!=='playing')return; for(const t of e.changedTouches){ if(t.identifier===stick.id){ let dx=t.clientX-stick.baseX, dy=t.clientY-stick.baseY; const d=Math.hypot(dx,dy); if(d>stick.maxDist){ dx=dx/d*stick.maxDist; dy=dy/d*stick.maxDist; } stick.dx=dx/stick.maxDist; stick.dy=dy/stick.maxDist; moveKnob(stick.baseX+dx,stick.baseY+dy); e.preventDefault(); } } }, {passive:false});
+canvas.addEventListener('touchend', e=>{ for(const t of e.changedTouches){ if(t.identifier===stick.id){ stick.active=false; stick.id=null; stick.dx=0; stick.dy=0; hideStick(); } } });
+canvas.addEventListener('touchcancel', ()=>{ stick.active=false; stick.id=null; stick.dx=0; stick.dy=0; hideStick(); });
+
+UI.fireBtn.addEventListener('touchstart', e=>{ e.preventDefault(); if(G.state==='playing'&&G.player)G.player.firing=true; }, {passive:false});
+UI.fireBtn.addEventListener('touchend', e=>{ e.preventDefault(); if(G.player)G.player.firing=false; }, {passive:false});
+UI.fireBtn.addEventListener('mousedown', ()=>{ if(G.state==='playing'&&G.player)G.player.firing=true; });
+UI.fireBtn.addEventListener('mouseup', ()=>{ if(G.player)G.player.firing=false; });
+
+UI.swapBtn.addEventListener('touchstart', e=>{ e.preventDefault(); if(G.state==='playing') swapWeapon(); }, {passive:false});
+UI.swapBtn.addEventListener('mousedown', () => { if(G.state==='playing') swapWeapon(); });
+function swapWeapon() { const p=G.player; if(!p||p.ownedWeapons.length<2)return; const idx=p.ownedWeapons.indexOf(p.weapon); p.weapon=p.ownedWeapons[(idx+1)%p.ownedWeapons.length]; const w=WEAPONS[p.weapon]; spawnFloatText(p.x,p.y-40,w.icon+' '+w.name,w.color); }
+
+UI.chatInput.addEventListener('keydown', e => { 
+  if (e.key === 'Enter' && e.target.value.trim()) { 
+    const text = e.target.value.trim();
+    if (socket) socket.emit('chat_message', { text });
+    e.target.value = ''; 
+  } 
+});
+function addChatMessage(m) { 
+  let badge = '';
+  if (m.role === 'creator') badge = '<span style="background:#ff00ff;color:#fff;padding:1px 4px;border-radius:4px;font-size:10px;margin-right:4px;">СОЗДАТЕЛЬ</span>';
+  else if (m.role === 'admin') badge = '<span style="background:#ff0055;color:#fff;padding:1px 4px;border-radius:4px;font-size:10px;margin-right:4px;">АДМИН</span>';
+  else if (m.role === 'moderator') badge = '<span style="background:#ffaa00;color:#000;padding:1px 4px;border-radius:4px;font-size:10px;margin-right:4px;">МОДЕР</span>';
+  else if (m.role === 'helper') badge = '<span style="background:#00ff88;color:#000;padding:1px 4px;border-radius:4px;font-size:10px;margin-right:4px;">ХЕЛПЕР</span>';
+  UI.chatMessages.innerHTML += '<div class="msg">' + badge + '<span class="role" style="color:' + m.color + '">' + m.name + ':</span> ' + m.text + '</div>'; 
+  UI.chatMessages.scrollTop = UI.chatMessages.scrollHeight; 
+}
+function renderPlayers(players) { UI.playersList.innerHTML = '<b>Игроки (' + players.length + '/6)</b>'; players.forEach(p => { UI.playersList.innerHTML += '<div class="p"><span class="name" style="color:' + p.color + '">' + p.name + '</span> <small>[' + (p.team||'NEON') + ' · ' + p.role + ']</small>' + (p.muted ? ' 🔇' : '') + '</div>'; }); }
+
+function updatePlayer(dt) {
+  const p = G.player; if (!p) return;
+  let mx = stick.dx, my = stick.dy;
+  const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
+  
+  p.x += mx * p.speed * p.speedMul * dt; 
+  p.y += my * p.speed * p.speedMul * dt;
+  
+  p.x = clamp(p.x, p.r + 4, MAP_WIDTH - p.r - 4); 
+  p.y = clamp(p.y, p.r + 4, MAP_HEIGHT - p.r - 4);
+
+  for (const w of walls) {
+    if (p.x + p.r > w.x && p.x - p.r < w.x + w.w && p.y + p.r > w.y && p.y - p.r < w.y + w.h) {
+      p.x -= (mx * p.speed * p.speedMul * dt) * 1.5;
+      p.y -= (my * p.speed * p.speedMul * dt) * 1.5;
+    }
+  }
+
+  Camera.x = lerp(Camera.x, p.x - W / 2, 0.15);
+  Camera.y = lerp(Camera.y, p.y - H / 2, 0.15);
+  Camera.x = clamp(Camera.x, 0, Math.max(0, MAP_WIDTH - W));
+  Camera.y = clamp(Camera.y, 0, Math.max(0, MAP_HEIGHT - H));
+
+  if (p.regen > 0) p.hp = Math.min(p.maxHp, p.hp + p.regen * dt);
+  if (p.fireCd > 0) p.fireCd -= dt; if (p.aimBotCd > 0) p.aimBotCd -= dt;
+  if (p.aimBotActive > 0) p.aimBotActive -= dt; if (p.hitFlash > 0) p.hitFlash -= dt;
+  if (p.recoil > 0) p.recoil = Math.max(0, p.recoil - dt * 5); if (p.tripleShot > 0) p.tripleShot -= dt;
+  if (p.overheat) { p.heat -= dt * 40; if (p.heat <= 0) { p.heat = 0; p.overheat = false; } } else if (!p.firing) p.heat = Math.max(0, p.heat - dt * 30);
+  if ((p.firing || p.aimBotActive > 0) && p.fireCd <= 0) tryShoot();
+  if (isMultiplayer && myRoomId && socket) { socket.emit('player_update', { roomId: myRoomId, data: { x: p.x, y: p.y, angle: p.aimAngle } }); }
+}
+
+function tryShoot() {
+  const p = G.player; const w = WEAPONS[p.weapon]; if (w.heat && p.overheat) return;
+  
+  if (w.tesla) {
+    let target = findTarget(p); if (!target) return;
+    damageEnemy(target, w.damage * p.dmgMul, false, false); spawnParticles(target.x, target.y, w.color, 15, 200, 0.4);
+    let closest = null; let minDist = 200;
+    for (const e of G.enemies) { if (e === target || e.hp <= 0) continue; const d = dist(target.x, target.y, e.x, e.y); if (d < minDist) { minDist = d; closest = e; } }
+    if (closest) { damageEnemy(closest, w.damage * 0.7 * p.dmgMul, false, false); spawnParticles(closest.x, closest.y, w.color, 10, 150, 0.3); G.particles.push({ x: target.x, y: target.y, vx: closest.x, vy: closest.y, life: 0.1, maxLife: 0.1, color: w.color, size: 3, isLine: true }); }
+    p.fireCd = w.fireRate / p.fireRateMul; shake(3); return;
+  }
+
+  let target = findTarget(p); if (!target && p.aimBotActive <= 0 && p.weapon !== 'blackhole') return;
+  let angle = target ? angleTo(p.x, p.y, target.x, target.y) : p.aimAngle;
+  if (p.aimBotActive > 0 && target) { const t = dist(p.x, p.y, target.x, target.y) / w.bulletSpeed; angle = angleTo(p.x, p.y, target.x + (target.vx || 0) * t, target.y + (target.vy || 0) * t); }
+  p.aimAngle = angle; const count = p.tripleShot > 0 ? 3 : w.count;
+  for (let i = 0; i < count; i++) { const spread = (Math.random() - 0.5) * w.spread * 2; const a = angle + spread + (p.tripleShot > 0 ? (i - 1) * 0.15 : 0); G.bullets.push({ x: p.x + Math.cos(a) * (p.r + 4), y: p.y + Math.sin(a) * (p.r + 4), vx: Math.cos(a) * w.bulletSpeed, vy: Math.sin(a) * w.bulletSpeed, r: w.size, damage: w.damage * p.dmgMul, color: w.color, pierce: w.pierce, hitIds: [], life: 2, explode: w.explode || 0, explodeDmg: (w.explodeDmg || 0) * p.dmgMul, isCrit: Math.random() < p.critChance, blackhole: w.blackhole || false }); }
+  p.recoil = 1; p.fireCd = w.fireRate / p.fireRateMul; shake(2);
+  if (w.heat) { p.heat += 8; if (p.heat >= 100) { p.heat = 100; p.overheat = true; } }
+  spawnParticles(p.x + Math.cos(angle) * (p.r + 6), p.y + Math.sin(angle) * (p.r + 6), w.color, 3, 120, 0.2);
+  if (isMultiplayer && myRoomId && socket) socket.emit('shoot', { roomId: myRoomId, bullet: { x: p.x, y: p.y, vx: Math.cos(angle)*w.bulletSpeed, vy: Math.sin(angle)*w.bulletSpeed } });
+}
+
+function findTarget(p) { let best = null, bestScore = Infinity; for (const e of G.enemies) { if (e.hp <= 0) continue; const d = dist(p.x, p.y, e.x, e.y); const score = d - (e.maxHp - e.hp) * 0.3; if (score < bestScore) { bestScore = score; best = e; } } return best; }const ENEMY_TYPES = {
+  runner: { color:'#ff0055', r:12, hp:20, speed:150, damage:8, coin:1, score:10, shoot:false },
+  tank: { color:'#aa00ff', r:22, hp:80, speed:55, damage:18, coin:3, score:25, shoot:false },
+  shooter: { color:'#ffaa00', r:14, hp:30, speed:75, damage:6, coin:2, score:20, shoot:true, shootCd:1.8, bulletSpeed:220, keepDist:260 },
+  boss: { color:'#ff00ff', r:40, hp:1000, speed:45, damage:30, coin:20, score:200, shoot:true, shootCd:1.2, bulletSpeed:200, keepDist:200, boss:true }
+};
+
+function spawnEnemy(type, x, y) { const t = ENEMY_TYPES[type]; const hpScale = 1 + (G.wave - 1) * 0.18; G.enemies.push({ type, x, y, r:t.r, hp:t.hp*hpScale, maxHp:t.hp*hpScale, speed:t.speed, damage:t.damage, color:t.color, coin:t.coin, score:t.score, shoot:t.shoot||false, shootCd:t.shootCd||0, shootTimer:rand(0.5,1.5), bulletSpeed:t.bulletSpeed||0, keepDist:t.keepDist||0, boss:t.boss||false, hitFlash:0, wobble:rand(0,Math.PI*2) }); }
+function buildWave(n) { const q=[]; const base=Math.floor(2+n*1.2); for(let i=0;i<base;i++)q.push('runner'); if(n>=2)for(let i=0;i<Math.floor(n*0.5);i++)q.push('tank'); if(n>=3)for(let i=0;i<Math.floor(n*0.4);i++)q.push('shooter'); return q.sort(()=>Math.random()-0.5); }
+function startWave() { G.wave++; if (G.wave % 5 === 0) { G.spawnQueue = ['boss']; } else { G.spawnQueue = buildWave(G.wave); } G.spawnTimer = 0; G.waveActive = true; spawnFloatText(W/2, H/2-60, G.wave % 5 === 0 ? 'БОСС!' : 'ВОЛНА '+G.wave, '#ff0055'); updateHUD(); }
+function spawnFromEdge(type) { 
+  let x, y, safe = false, attempts = 0;
+  while (!safe && attempts < 20) {
+    const side = randInt(0,3); const m = 100; 
+    if(side===0){ x = rand(Camera.x - m, Camera.x + W + m); y = Camera.y - m; } 
+    else if(side===1){ x = Camera.x + W + m; y = rand(Camera.y - m, Camera.y + H + m); } 
+    else if(side===2){ x = rand(Camera.x - m, Camera.x + W + m); y = Camera.y + H + m; } 
+    else { x = Camera.x - m; y = rand(Camera.y - m, Camera.y + H + m); } 
+    if (isPositionFree(x, y, 20)) { safe = true; }
+    attempts++;
+  }
+  if (!safe) { x = rand(50, MAP_WIDTH - 50); y = 50; }
+  spawnEnemy(type, x, y); 
+}
+
+function updateEnemies(dt) {
+  const p = G.player; if (!p) return;
+  if (G.waveActive && G.spawnQueue.length > 0) { G.spawnTimer -= dt; if (G.spawnTimer <= 0) { spawnFromEdge(G.spawnQueue.shift()); G.spawnTimer = rand(0.25, 0.6); } }
+  for (let i = G.enemies.length - 1; i >= 0; i--) {
+    const e = G.enemies[i]; if (e.hp <= 0) { G.enemies.splice(i, 1); continue; }
+    if (e.hitFlash > 0) e.hitFlash -= dt; e.wobble += dt * 8;
+    const d = dist(e.x, e.y, p.x, p.y); const ang = angleTo(e.x, e.y, p.x, p.y);
+    if (e.shoot) {
+      if (d > e.keepDist) { e.vx = Math.cos(ang)*e.speed; e.vy = Math.sin(ang)*e.speed; }
+      else if (d < e.keepDist-40) { e.vx = -Math.cos(ang)*e.speed*0.7; e.vy = -Math.sin(ang)*e.speed*0.7; }
+      else { e.vx = Math.cos(ang+Math.PI/2)*e.speed*0.5; e.vy = Math.sin(ang+Math.PI/2)*e.speed*0.5; }
+      e.shootTimer -= dt;
+      if (e.shootTimer <= 0 && d < 600) {
+        e.shootTimer = e.shootCd; const n = e.boss ? 3 : 1;
+        for (let k=0; k<n; k++) { const a = ang + (k-(n-1)/2)*0.25; G.enemyBullets.push({ x:e.x+Math.cos(a)*e.r, y:e.y+Math.sin(a)*e.r, vx:Math.cos(a)*e.bulletSpeed, vy:Math.sin(a)*e.bulletSpeed, r:e.boss?8:5, damage:e.damage, color:'#ff0055', life:4 }); }
+      }
+    } else { e.vx = Math.cos(ang)*e.speed; e.vy = Math.sin(ang)*e.speed; }
+    e.x += e.vx * dt; e.y += e.vy * dt;
+    for (const w of walls) { if (e.x + e.r > w.x && e.x - e.r < w.x + w.w && e.y + e.r > w.y && e.y - e.r < w.y + w.h) { e.x -= e.vx * dt; e.y -= e.vy * dt; } }
+    if (d < e.r + p.r) damagePlayer(e.damage * dt * 2.5);
+  }
+}
+
+function damagePlayer(amount) {
+  const p = G.player; if (!p || p.hp <= 0 || G.state !== 'playing') return;
+  if (p.shield > 0) { p.shield -= amount; if (p.shield < 0) { p.hp += p.shield; p.shield = 0; } return; }
+  p.hp -= amount; p.hitFlash = 0.15; shake(4);
+  if (p.hp <= 0) { p.hp = 0; updateHUD(); gameOver(); }
+}
+
+function damageEnemy(e, amount, isCrit, isHeadshot) {
+  e.hp -= amount; e.hitFlash = 0.1;
+  spawnNeonBlood(e.x, e.y, e.boss ? 10 : 5, e.boss ? 230 : 165);
+  let col = isHeadshot ? '#ff0000' : (isCrit ? '#ffaa00' : '#ffffff');
+  let txt = isHeadshot ? 'ХЕДШОТ! ' + Math.round(amount) : Math.round(amount);
+  spawnFloatText(e.x, e.y-e.r, txt, col); 
+  if (isCrit || isHeadshot) shake(3);
+  const p = G.player; if (p && p.vampire > 0) p.hp = Math.min(p.maxHp, p.hp + amount * p.vampire);
+  if (e.hp <= 0) killEnemy(e);
+}
+
+function killEnemy(e) {
+  spawnParticles(e.x, e.y, e.color, e.boss?40:8, e.boss?300:150, 0.6);
+  spawnNeonBlood(e.x, e.y, e.boss ? 42 : 22, e.boss ? 390 : 280);
+  shake(e.boss?10:2);
+  const coins = Math.ceil(e.coin * (G.player ? G.player.coinMul : 1));
+  for (let i=0; i<coins; i++) G.coins.push({ x: e.x+rand(-15,15), y: e.y+rand(-15,15), vx: rand(-60,60), vy: rand(-60,60), r: 6, life: 15 });
+  if (e.boss) { spawnDrop(e.x, e.y, 'medkit'); spawnDrop(e.x+30, e.y, 'triple'); if(authToken){fetch(SERVER_URL+'/api/gold/boss-reward',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+authToken},body:'{}'}).then(r=>r.json()).then(d=>{if(d.success){refreshGoldBalance(d.gold);spawnFloatText(W/2,H/2-95,'+'+d.earned+' GOLD','#ffd700');}}).catch(()=>{});} }
+  else if (Math.random() < 0.12) spawnDrop(e.x, e.y, pick(['medkit','speed','triple','bomb']));
+  G.score += e.score; updateHUD();
+}
+
+function updateBullets(dt) {
+  for (let i=G.bullets.length-1; i>=0; i--) {
+    const b = G.bullets[i]; b.x += b.vx*dt; b.y += b.vy*dt; b.life -= dt;
+    if (b.blackhole) { for (const e of G.enemies) { const d = dist(b.x, b.y, e.x, e.y); if (d < 250) { const a = angleTo(e.x, e.y, b.x, b.y); e.x += Math.cos(a) * 300 * dt; e.y += Math.sin(a) * 300 * dt; if (d < 30) damageEnemy(e, 5, false, false); } } }
+    let wallHit = false;
+    for (const w of walls) { if (b.x > w.x && b.x < w.x + w.w && b.y > w.y && b.y < w.y + w.h) { wallHit = true; break; } }
+    if (wallHit) { G.bullets.splice(i,1); continue; }
+    if (b.life<=0 || b.x<-50 || b.x>MAP_WIDTH+50 || b.y<-50 || b.y>MAP_HEIGHT+50) { G.bullets.splice(i,1); continue; }
+    let hit = false;
+    for (const e of G.enemies) {
+      if (e.hp<=0 || b.hitIds.includes(e)) continue;
+      if (dist(b.x,b.y,e.x,e.y) < e.r+b.r) {
+        let isHeadshot = (b.y < e.y - e.r * 0.3);
+        let dmg = b.isCrit ? b.damage*2 : b.damage;
+        if (isHeadshot) dmg *= 3;
+        damageEnemy(e, dmg, b.isCrit, isHeadshot); b.hitIds.push(e);
+        if (b.explode>0) { explodeAt(b.x, b.y, b.explode, b.explodeDmg, b.hitIds); G.bullets.splice(i,1); hit=true; break; }
+        if (b.pierce>0) b.pierce--; else { G.bullets.splice(i,1); hit=true; break; }
+      }
+    }
+    if (hit) continue;
+    if (Math.random()<0.2) spawnParticles(b.x,b.y,b.color,1,30,0.15);
+  }
+}
+
+function explodeAt(x,y,radius,damage,exclude) {
+  spawnParticles(x,y,'#ff8800',20,250,0.5); shake(8);
+  for (const e of G.enemies) { if (e.hp<=0 || (exclude && exclude.includes(e))) continue; if (dist(x,y,e.x,e.y) < radius+e.r) damageEnemy(e, damage, false, false); }
+}
+
+function updateEnemyBullets(dt) {
+  const p = G.player;
+  for (let i=G.enemyBullets.length-1; i>=0; i--) {
+    const b = G.enemyBullets[i]; b.x += b.vx*dt; b.y += b.vy*dt; b.life -= dt;
+    let wallHit = false;
+    for (const w of walls) { if (b.x > w.x && b.x < w.x + w.w && b.y > w.y && b.y < w.y + w.h) { wallHit = true; break; } }
+    if (wallHit) { G.enemyBullets.splice(i,1); continue; }
+    if (b.life<=0 || b.x<-50 || b.x>MAP_WIDTH+50 || b.y<-50 || b.y>MAP_HEIGHT+50) { G.enemyBullets.splice(i,1); continue; }
+    if (p && dist(b.x,b.y,p.x,p.y) < p.r+b.r) { damagePlayer(b.damage); G.enemyBullets.splice(i,1); }
+  }
+}
+
+const DROPS = { medkit:{icon:'❤️',color:'#ff0055'}, speed:{icon:'⚡',color:'#00ff88'}, triple:{icon:'🔥',color:'#ff8800'}, bomb:{icon:'💣',color:'#ffdd00'} };
+function spawnDrop(x,y,type) { G.drops.push({ x, y, type, r: 16, life: 12, bob: rand(0,Math.PI*2) }); }
+function updateDrops(dt) {
+  const p = G.player;
+  for (let i=G.drops.length-1; i>=0; i--) {
+    const d = G.drops[i]; d.life -= dt; d.bob += dt*4;
+    if (d.life<=0) { G.drops.splice(i,1); continue; }
+    if (p && dist(d.x,d.y,p.x,p.y) < p.r+d.r) { applyDrop(d.type); G.drops.splice(i,1); }
+  }
+}
+function applyDrop(type) {
+  const p = G.player; if (!p) return;
+  if (type==='medkit') { p.hp = Math.min(p.maxHp, p.hp+30); spawnFloatText(p.x,p.y-40,'+30 HP','#ff0055'); }
+  else if (type==='speed') { p.speedMul = 1.7; setTimeout(()=>{if(p)p.speedMul=1;},5000); spawnFloatText(p.x,p.y-40,'УСКОРЕНИЕ!','#00ff88'); }
+  else if (type==='triple') { p.tripleShot = 5; spawnFloatText(p.x,p.y-40,'ТРОЙНОЙ!','#ff8800'); }
+  else if (type==='bomb') { for (const e of G.enemies) damageEnemy(e, 9999, false, false); G.enemyBullets = []; shake(15); spawnFloatText(p.x,p.y-40,'БОМБА!','#ffdd00'); }
+}
+
+function buildShopOffers() {
+  const p = G.player; const pool = [];
+  for (const key in WEAPONS) { if (key === 'pistol' || key === 'blackhole' || p.ownedWeapons.includes(key)) continue; const w = WEAPONS[key]; pool.push({ kind: 'weapon', id: key, icon: w.icon, name: w.name, desc: 'Урон ' + w.damage, price: w.price || 35, color: w.color }); }
+  pool.push({ kind:'upgrade', id:'hp', icon:'❤️', name:'+30 HP', desc:'Макс. HP +30', price:20 });
+  pool.push({ kind:'upgrade', id:'dmg', icon:'🎯', name:'+15% Урон', desc:'Урон +15%', price:30 });
+  pool.push({ kind:'upgrade', id:'rate', icon:'🔥', name:'+12% Скорострельность', desc:'Стреляешь быстрее', price:28 });
+  pool.push({ kind:'upgrade', id:'speed', icon:'⚡', name:'+10% Скорость', desc:'Быстрее бегаешь', price:22 });
+  return pool.sort(() => Math.random() - 0.5).slice(0, 4);
+}
+
+function openShop() {
+  G.state = 'shop';
+  const offers = buildShopOffers();
+  let html = '<h1>МАГАЗИН</h1>';
+  offers.forEach((o, idx) => { html += '<div class="btn" style="border-color:' + (o.color||'#fff') + '; padding:10px; display:block; font-size:14px; text-align:left;" onclick="buyOffer(' + idx + ', ' + o.price + ', \'' + o.kind + '\', \'' + o.id + '\')">' + o.icon + ' ' + o.name + ' - 💰 ' + o.price + '</div>'; });
+  html += '<button class="btn gold" onclick="startNextWave()">ДАЛЬШЕ ▶</button>';
+  UI.menu.innerHTML = html; UI.menu.classList.add('show');
+}
+
+window.buyOffer = function(idx, price, kind, id) {
+  if (G.coinsTotal < price) return alert('Не хватает монет!');
+  G.coinsTotal -= price; const p = G.player;
+  if (kind === 'weapon') { p.ownedWeapons.push(id); p.weapon = id; }
+  else if (id === 'hp') { p.maxHp += 30; p.hp = p.maxHp; }
+  else if (id === 'dmg') p.dmgMul += 0.15;
+  else if (id === 'rate') p.fireRateMul += 0.12;
+  else if (id === 'speed') p.speedMul += 0.10;
+  lastHp = -1; updateHUD(); openShop();
+}
+
+window.startNextWave = function() { UI.menu.classList.remove('show'); G.state = 'playing'; startWave(); }
+
+function gameOver() {
+  G.state = 'gameover'; 
+  UI.fpsCounter.style.display = 'none';
+  
+  const earned = Math.floor(G.score / 500);
+  if (earned > 0 && myUser && authToken) {
+    fetch(SERVER_URL + '/api/save_run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: authToken, crystals: earned }) });
+    myUser.crystals = (myUser.crystals || 0) + earned;
+    alert('Ты заработал ' + earned + ' 💎!');
+  }
+  UI.menu.innerHTML = '<h1>ТЫ ПАЛ</h1><h2>Счёт: ' + G.score + '</h2><button class="btn" onclick="location.reload()">ЗАНОВО</button>';
+  UI.menu.classList.add('show'); UI.hud.style.display = 'none'; UI.pauseBtn.style.display = 'none';
+}
+
+function startGame() {
+  G.state = 'playing'; G.enemies = []; G.bullets = []; G.enemyBullets = []; G.particles = []; G.drops = []; G.coins = []; G.floatTexts = []; G.opponent = null;
+  G.wave = 0; G.waveActive = false; G.spawnQueue = []; G.score = 0; G.coinsTotal = 0; G.player = createPlayer();
+  Camera.x = G.player.x - W / 2; Camera.y = G.player.y - H / 2;
+  UI.menu.classList.remove('show'); UI.hud.style.display = 'block'; UI.pauseBtn.style.display = 'block';
+  UI.fireBtn.style.display = 'flex'; UI.swapBtn.style.display = 'flex'; 
+  
+  UI.fpsCounter.style.display = 'block';
+  
+  if (isMultiplayer) { UI.chatBox.classList.add('show'); UI.playersList.classList.add('show'); }
+  startWave();
+  if (!G.loopStarted) { G.loopStarted = true; G.lastTime = performance.now(); requestAnimationFrame(loop); }
+}
+
+let stars = [];
+for (let i = 0; i < 100; i++) { stars.push({ x: Math.random() * 2000, y: Math.random() * 2000, s: Math.random() * 2 + 1, speed: Math.random() * 20 + 10 }); }
+
+let fpsCount = 0;
+let fpsTime = 0;
+function updateFPS(dt) {
+  fpsCount++;
+  fpsTime += dt;
+  if (fpsTime >= 0.5) {
+    const fps = Math.round(fpsCount / fpsTime);
+    if (UI.fpsCounter) {
+      UI.fpsCounter.textContent = 'FPS: ' + fps;
+      if (fps >= 50) UI.fpsCounter.style.color = '#00ff88';
+      else if (fps >= 30) UI.fpsCounter.style.color = '#ffaa00';
+      else UI.fpsCounter.style.color = '#ff0055';
+    }
+    fpsCount = 0;
+    fpsTime = 0;
+  }
+}
+
+function update(dt) {
+  updateHUD();
+  G.time += dt; updatePlayer(dt); updateEnemies(dt); updateBullets(dt); updateEnemyBullets(dt); updateDrops(dt);
+  for (let i=G.coins.length-1; i>=0; i--) { const c=G.coins[i]; c.life-=dt; if(G.player){ const d=dist(c.x,c.y,G.player.x,G.player.y); if(d<120){ const a=angleTo(c.x,c.y,G.player.x,G.player.y); c.vx+=Math.cos(a)*900*dt; c.vy+=Math.sin(a)*900*dt; } if(d<G.player.r+10){ G.coinsTotal++; G.coins.splice(i,1); updateHUD(); } } c.x+=c.vx*dt; c.y+=c.vy*dt; c.vx*=0.92; c.vy*=0.92; }
+  for (let i=G.particles.length-1; i>=0; i--) { const pt=G.particles[i]; pt.x+=pt.vx*dt; pt.y+=pt.vy*dt; if(pt.blood){ pt.vy+=360*dt; pt.vx*=Math.pow(0.985,dt*60); } pt.life-=dt; if(pt.life<=0) G.particles.splice(i,1); }
+  for (let i=G.floatTexts.length-1; i>=0; i--) { const f=G.floatTexts[i]; f.y+=f.vy*dt; f.life-=dt; if(f.life<=0) G.floatTexts.splice(i,1); }
+  if (G.waveActive && G.spawnQueue.length === 0 && G.enemies.length === 0) { G.waveActive = false; G.coinsTotal += 10 * G.wave; setTimeout(openShop, 1000); }
+}
+
+function loop(t) {
+  const dt = Math.min(0.05, (t - G.lastTime) / 1000 || 0); G.lastTime = t;
+  if (G.shake > 0) G.shake = Math.max(0, G.shake - dt * 40);
+  if (G.state === 'playing') update(dt);
+  
+  updateFPS(dt);
+  
+  render(); requestAnimationFrame(loop);
+}
+
+function render() {
+  ctx.save();
+  if (G.shake > 0) { const s = G.shake; ctx.translate(rand(-s, s), rand(-s, s)); }
+  
+  // 1. ФОН
+  ctx.fillStyle = '#020205'; ctx.fillRect(-50, -50, W + 100, H + 100);
+
+  // 2. ТУМАННОСТИ (высокая графика)
+  if ((settings.graphics === 'high' || settings.graphics === 'ultra')) {
+    const t = G.time * 0.1;
+    ctx.globalAlpha = 0.15;
+    let grad1 = ctx.createRadialGradient(W*0.2 + Math.sin(t)*50, H*0.3 + Math.cos(t)*50, 10, W*0.2, H*0.3, 300);
+    grad1.addColorStop(0, '#aa00ff'); grad1.addColorStop(1, 'transparent');
+    ctx.fillStyle = grad1; ctx.fillRect(0, 0, W, H);
+    let grad2 = ctx.createRadialGradient(W*0.8 + Math.cos(t*1.2)*50, H*0.7 + Math.sin(t*1.2)*50, 10, W*0.8, H*0.7, 300);
+    grad2.addColorStop(0, '#00ffff'); grad2.addColorStop(1, 'transparent');
+    ctx.fillStyle = grad2; ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+  }
+
+  // 3. ЗВЕЗДЫ
+  if (settings.graphics !== 'low') {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+    for (const st of stars) {
+      st.y -= st.speed * (1/60);
+      if (st.y < -10) { st.y = H + 10; st.x = Math.random() * W; }
+      ctx.beginPath(); ctx.arc(st.x, st.y, st.s, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // Дополнительные звёзды и мягкое свечение в режиме ULTRA
+  if (settings.graphics === 'ultra') {
+    ctx.save();
+    ctx.fillStyle = 'rgba(170, 0, 255, 0.55)';
+    for (let i = 0; i < 90; i++) {
+      const x = (i * 197.3 + G.time * (8 + (i % 5) * 2)) % W;
+      const y = (i * 83.7 + Math.sin(G.time * 0.7 + i) * 18) % H;
+      const r = 0.7 + (i % 4) * 0.35;
+      ctx.globalAlpha = 0.25 + (Math.sin(G.time * 2 + i) + 1) * 0.22;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const aura = ctx.createRadialGradient(W * 0.5, H * 0.52, 10, W * 0.5, H * 0.52, Math.max(W, H) * 0.62);
+    aura.addColorStop(0, 'rgba(0, 255, 255, 0.035)');
+    aura.addColorStop(0.55, 'rgba(170, 0, 255, 0.035)');
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = aura; ctx.fillRect(0, 0, W, H);
+    // Дополнительные слои ультра-освещения и динамические энергетические дуги
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 7; i++) {
+      const yy = (G.time * (18 + i * 5) + i * H / 7) % H;
+      ctx.fillStyle = `rgba(${i % 2 ? '0,255,255' : '170,0,255'},${0.018 + (i % 3) * 0.008})`;
+      ctx.fillRect(0, yy, W, 1 + (i % 2));
+    }
+    const pulseRing = 0.5 + Math.sin(G.time * 2.4) * 0.5;
+    ctx.strokeStyle = `rgba(0,255,255,${0.035 + pulseRing * 0.025})`;
+    ctx.lineWidth = 1.5; ctx.beginPath();
+    ctx.arc(W * 0.5, H * 0.5, Math.min(W,H) * (0.25 + pulseRing * 0.06), 0, Math.PI * 2); ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+  }
+
+  // СДВИГ КАМЕРЫ
+  ctx.translate(-Camera.x, -Camera.y);
+
+  // 4. СЕТКА
+  const step = 60; const off = (G.time * 20) % step; 
+  const pulse = 0.05 + Math.sin(G.time * 2) * 0.02;
+  ctx.strokeStyle = `rgba(0, 255, 255, ${pulse})`; ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = -off; x < MAP_WIDTH + step; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, MAP_HEIGHT); }
+  for (let y = -off; y < MAP_HEIGHT + step; y += step) { ctx.moveTo(0, y); ctx.lineTo(MAP_WIDTH, y); }
+  ctx.stroke();
+
+  // 5. СТЕНЫ
+  for (const w of walls) {
+    ctx.fillStyle = '#151525';
+    if ((settings.graphics === 'high' || settings.graphics === 'ultra')) { ctx.shadowColor = '#00ffff'; ctx.shadowBlur = 10; }
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.strokeStyle = '#00ffff'; ctx.lineWidth = 2; ctx.strokeRect(w.x, w.y, w.w, w.h);
+    ctx.shadowBlur = 0;
+  }
+
+  // 6. МОНЕТЫ
+  for (const c of G.coins) { 
+    ctx.fillStyle = '#ffd700'; 
+    if (settings.graphics !== 'low') { ctx.shadowColor = '#ffaa00'; ctx.shadowBlur = 15; }
+    ctx.beginPath(); ctx.arc(c.x, c.y, c.r * (1 + Math.sin(G.time * 8 + c.x) * 0.2), 0, Math.PI * 2); ctx.fill(); 
+    ctx.shadowBlur = 0;
+  }
+
+  // 7. ДРОПЫ
+  for (const d of G.drops) {
+    const info = DROPS[d.type]; if (!info) continue; const bob = Math.sin(d.bob) * 3;
+    ctx.fillStyle = info.color + '33'; ctx.beginPath(); ctx.arc(d.x, d.y + bob, d.r + 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = info.color; if (settings.graphics !== 'low') { ctx.shadowColor = info.color; ctx.shadowBlur = 15; }
+    ctx.beginPath(); ctx.arc(d.x, d.y + bob, d.r, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.font = '20px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(info.icon, d.x, d.y + bob + 1);
+  }
+
+  // 8. ВРАГИ
+  for (const e of G.enemies) {
+    if (e.hp <= 0) continue;
+    if (e.vx && Math.abs(e.vx) + Math.abs(e.vy) > 50 && settings.graphics !== 'low') { ctx.fillStyle = e.color + '33'; ctx.beginPath(); ctx.arc(e.x - e.vx*0.05, e.y - e.vy*0.05, e.r, 0, Math.PI * 2); ctx.fill(); }
+    if ((settings.graphics === 'high' || settings.graphics === 'ultra')) { ctx.shadowColor = e.color; ctx.shadowBlur = settings.graphics === 'ultra' ? 26 : 15; }
+    ctx.fillStyle = e.hitFlash > 0 ? '#ffffff' : e.color;
+    if (e.type === 'tank') { ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.wobble * 0.1); ctx.fillRect(-e.r, -e.r, e.r * 2, e.r * 2); ctx.restore(); }
+    else if (e.boss) { ctx.beginPath(); for(let i=0; i<6*2; i++) { const r = i%2===0 ? e.r : e.r*0.5; const a = e.wobble + (i*Math.PI)/6; const x = e.x + Math.cos(a)*r; const y = e.y + Math.sin(a)*r; if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); } ctx.closePath(); ctx.fill(); }
+    else { ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2); ctx.fill(); }
+    ctx.shadowBlur = 0;
+    if (settings.graphics !== 'low' && e.type !== 'tank') {
+      const eyeAng = angleTo(e.x, e.y, G.player.x, G.player.y);
+      const ex = Math.cos(eyeAng) * e.r * 0.4, ey = Math.sin(eyeAng) * e.r * 0.4;
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(e.x + ex - 4, e.y + ey, 2.5, 0, Math.PI * 2); ctx.arc(e.x + ex + 4, e.y + ey, 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.arc(e.x + ex - 4 + Math.cos(eyeAng), e.y + ey + Math.sin(eyeAng), 1, 0, Math.PI * 2); ctx.arc(e.x + ex + 4 + Math.cos(eyeAng), e.y + ey + Math.sin(eyeAng), 1, 0, Math.PI * 2); ctx.fill();
+    }
+    if (e.hp < e.maxHp) { const bw = e.r * 2, bx = e.x - e.r, by = e.y - e.r - 12; ctx.fillStyle = 'rgba(0,0,0,0.8)'; ctx.fillRect(bx, by, bw, 6); ctx.fillStyle = e.boss ? '#ff00ff' : '#ff0055'; ctx.fillRect(bx, by, bw * (e.hp / e.maxHp), 6); }
+  }
+
+  // 9. ПУЛИ
+  for (const b of G.bullets) { 
+    if ((settings.graphics === 'high' || settings.graphics === 'ultra')) { ctx.globalCompositeOperation = 'lighter'; ctx.shadowColor = b.color; ctx.shadowBlur = settings.graphics === 'ultra' ? 32 : 20; }
+    ctx.fillStyle = b.color; 
+    if ((settings.graphics === 'high' || settings.graphics === 'ultra')) { ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x - b.vx*0.05, b.y - b.vy*0.05); ctx.strokeStyle = b.color; ctx.lineWidth = b.r * 0.8; ctx.stroke(); }
+    ctx.beginPath(); if (b.blackhole) { ctx.arc(b.x, b.y, b.r + Math.sin(G.time * 10) * 5, 0, Math.PI * 2); } else { ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); }
+    ctx.fill(); ctx.globalCompositeOperation = 'source-over'; ctx.shadowBlur = 0;
+  }
+  for (const b of G.enemyBullets) { 
+    if ((settings.graphics === 'high' || settings.graphics === 'ultra')) { ctx.shadowColor = b.color; ctx.shadowBlur = 15; }
+    ctx.fillStyle = b.color; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0; 
+  }
+  
+  // 10. ИГРОК
+  const p = G.player;
+  if (p) {
+    if ((settings.graphics === 'high' || settings.graphics === 'ultra')) {
+      const gradient = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 60);
+      gradient.addColorStop(0, 'rgba(0, 255, 255, 0.3)'); gradient.addColorStop(1, 'rgba(0, 255, 255, 0)');
+      ctx.fillStyle = gradient; ctx.beginPath(); ctx.arc(p.x, p.y, 60, 0, Math.PI * 2); ctx.fill();
+    }
+    if (settings.graphics === 'ultra') {
+      const pulse = 0.5 + Math.sin(G.time * 4) * 0.12;
+      const aura = ctx.createRadialGradient(p.x, p.y, p.r, p.x, p.y, 95);
+      aura.addColorStop(0, 'rgba(0,255,255,0.16)');
+      aura.addColorStop(0.55, 'rgba(170,0,255,0.07)');
+      aura.addColorStop(1, 'rgba(0,255,255,0)');
+      ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(p.x, p.y, 95, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = `rgba(0,255,255,${pulse})`; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 15 + Math.sin(G.time * 3) * 3, 0, Math.PI * 2); ctx.stroke();
+    }
+    const bx = p.x + Math.cos(p.aimAngle) * (p.r + 12 - p.recoil * 6); 
+    const by = p.y + Math.sin(p.aimAngle) * (p.r + 12 - p.recoil * 6);
+    ctx.strokeStyle = '#00ffff'; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(bx, by); ctx.stroke();
+    ctx.fillStyle = p.hitFlash > 0 ? '#ffffff' : (p.skinColor || '#00ffff');
+    if (settings.graphics !== 'low') { ctx.shadowColor = p.skinColor || '#00ffff'; ctx.shadowBlur = 20; }
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
+    if (p.shield > 0) { ctx.strokeStyle = 'rgba(0, 170, 255, 0.8)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 10, 0, Math.PI * 2); ctx.stroke(); }
+    const target = findTarget(p);
+    if (target) { ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(target.x, target.y, target.r + 8, 0, Math.PI * 2); ctx.stroke(); }
+  }
+
+  // 11. ДРУГ
+  if (G.opponent) {
+    ctx.fillStyle = '#ff0055'; if (settings.graphics !== 'low') { ctx.shadowColor = '#ff0055'; ctx.shadowBlur = 20; }
+    ctx.beginPath(); ctx.arc(G.opponent.x, G.opponent.y, 16, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ffffff'; ctx.font = '12px Arial'; ctx.textAlign = 'center'; ctx.fillText('Друг', G.opponent.x, G.opponent.y - 25);
+  }
+
+  // 12. ЧАСТИЦЫ
+  for (const pt of G.particles) { 
+    if (pt.isLine) { ctx.strokeStyle = pt.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(pt.x, pt.y); ctx.lineTo(pt.vx, pt.vy); ctx.stroke(); }
+    else if (pt.blood) {
+      const fade = pt.life / pt.maxLife;
+      ctx.save(); ctx.globalAlpha = fade; ctx.translate(pt.x, pt.y); ctx.rotate(Math.atan2(pt.vy, pt.vx));
+      if(settings.graphics !== 'low'){ ctx.shadowColor = '#ff003c'; ctx.shadowBlur = 12; }
+      ctx.fillStyle = pt.color; ctx.beginPath(); ctx.ellipse(0, 0, pt.size * (0.65 + fade * 0.45), pt.size * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    else { ctx.globalAlpha = pt.life / pt.maxLife; ctx.fillStyle = pt.color; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size * (pt.life/pt.maxLife), 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+
+  // 13. ТЕКСТ
+  for (const f of G.floatTexts) { ctx.globalAlpha = f.life / f.maxLife; ctx.fillStyle = f.color; ctx.font = 'bold 20px Arial'; ctx.textAlign = 'center'; ctx.shadowColor = f.color; ctx.shadowBlur = 8; ctx.fillText(f.text, f.x, f.y); ctx.shadowBlur = 0; }
+  ctx.globalAlpha = 1;
+
+  // ВОЗВРАЩАЕМ КАМЕРУ
+  ctx.translate(Camera.x, Camera.y);
+
+  // 14. ВИНЬЕТКА
+  if (p && p.hp < p.maxHp * 0.3) {
+    const bloodAlpha = 0.3 + Math.sin(G.time * 10) * 0.1;
+    const vig = ctx.createRadialGradient(W/2, H/2, Math.min(W,H)*0.3, W/2, H/2, Math.max(W,H)*0.7);
+    vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, `rgba(255, 0, 0, ${bloodAlpha})`);
+    ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
+  } else {
+    const vig = ctx.createRadialGradient(W/2, H/2, Math.min(W,H)*0.4, W/2, H/2, Math.max(W,H)*0.7);
+    vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,0.6)');
+    ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
+  }
+
+  // 15. МИНИ-КАРТА
+  const mapScale = 0.08;
+  const mapW = MAP_WIDTH * mapScale, mapH = MAP_HEIGHT * mapScale;
+  const mapX = W - mapW - 10, mapY = 70;
+  
+  ctx.fillStyle = 'rgba(5, 5, 15, 0.6)'; ctx.fillRect(mapX, mapY, mapW, mapH);
+  ctx.strokeStyle = '#00ffff'; ctx.lineWidth = 1; ctx.strokeRect(mapX, mapY, mapW, mapH);
+  
+  ctx.fillStyle = 'rgba(0, 255, 255, 0.2)';
+  for (const w of walls) { ctx.fillRect(mapX + w.x * mapScale, mapY + w.y * mapScale, w.w * mapScale, w.h * mapScale); }
+  
+  if (p) { ctx.fillStyle = '#00ffff'; ctx.shadowColor = '#00ffff'; ctx.shadowBlur = 5; ctx.beginPath(); ctx.arc(mapX + p.x * mapScale, mapY + p.y * mapScale, 3, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0; }
+  
+  ctx.fillStyle = '#ff0055';
+  for (const e of G.enemies) {
+    if (e.hp <= 0) continue;
+    ctx.beginPath(); ctx.arc(mapX + e.x * mapScale, mapY + e.y * mapScale, 1.5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+async function checkAutoLogin() {
+  if (!authToken) return;
+  try {
+    const res = await fetch(SERVER_URL + '/api/me', { headers: { 'Authorization': 'Bearer ' + authToken } });
+    const user = await res.json();
+    if (user.error) { 
+      localStorage.removeItem('neon_token'); 
+      authToken = null; 
+    } else { 
+      myUser = user; 
+      connectSocket(); 
+      UI.auth.classList.remove('show'); 
+      UI.menu.classList.add('show'); 
+      UI.welcome.textContent = 'Привет, ' + user.username + '!';
+      const dbBtn = document.getElementById('downloadDbBtn'); if (dbBtn) dbBtn.style.display = myUser.role === 'creator' ? 'block' : 'none'; 
+      
+      if (myUser.role === 'creator' || myUser.role === 'admin') {
+        UI.imbaBtn.style.display = 'block';
+        UI.consoleBtn.style.display = 'block';
+      } else {
+        UI.imbaBtn.style.display = 'none';
+        UI.consoleBtn.style.display = 'none';
+      }
+    }
+  } catch (e) { console.log('Ошибка автовхода', e); }
+}
+
+checkAutoLogin();
+</script>
+<script>
+// ===== NEON ULTRA 5.15 MEGA UPDATE =====
+let selectedMode515 = 'classic';
+let remotePlayers515 = {};
+let titleTaps515 = 0;
+let titleTapTimer515 = null;
+const SKIN_COLORS515 = { cyan:'#00ffff', magenta:'#ff00ff', toxic:'#8cff00', gold:'#ffd700', crimson:'#ff1744', glitch:'#ffffff' };
+const modeOverlay515 = document.getElementById('modeOverlay');
+const skinsOverlay515 = document.getElementById('skinsOverlay');
+const passOverlay515 = document.getElementById('passOverlay');
+const leaderboardOverlay515 = document.getElementById('leaderboardOverlay');
+const skinsList515 = document.getElementById('skinsList');
+const passList515 = document.getElementById('passList');
+const leaderboardList515 = document.getElementById('leaderboardList');
+const dailyMissions515 = document.getElementById('dailyMissions');
+const jsonFetch515 = async (url, method='GET', body=null) => {
+  const opts={method,headers:{'Authorization':'Bearer '+authToken,'Content-Type':'application/json'}};
+  if(body) opts.body=JSON.stringify(body);
+  const r=await fetch(SERVER_URL+url,opts); const data=await r.json(); if(!r.ok||data.error) throw new Error(data.error||'Ошибка сервера'); return data;
+};
+function close515(overlay){overlay.classList.remove('show');UI.menu.classList.add('show');}
+document.getElementById('modeSelectBtn').addEventListener('click',()=>{UI.menu.classList.remove('show');modeOverlay515.classList.add('show');});
+document.getElementById('modeBackBtn').addEventListener('click',()=>close515(modeOverlay515));
+modeOverlay515.querySelectorAll('[data-mode]').forEach(btn=>btn.addEventListener('click',()=>{selectedMode515=btn.dataset.mode;modeOverlay515.classList.remove('show');UI.classOverlay.classList.add('show');}));
+
+// Новые арены. Старые карты остаются без изменений.
+const oldSetupMap515=setupMap;
+setupMap=function(mapId){
+  if(mapId==='cybercity'){selectedMap=mapId;MAP_WIDTH=2200;MAP_HEIGHT=2200;walls=[{x:260,y:300,w:360,h:70},{x:900,y:250,w:70,h:420},{x:1350,y:650,w:420,h:70},{x:400,y:1250,w:80,h:420},{x:1500,y:1450,w:400,h:80},{x:850,y:1750,w:350,h:70}];isMultiplayer=false;startGame();return;}
+  if(mapId==='lab'){selectedMap=mapId;MAP_WIDTH=1800;MAP_HEIGHT=1800;walls=[{x:250,y:250,w:500,h:55},{x:1050,y:250,w:500,h:55},{x:250,y:700,w:55,h:450},{x:1495,y:700,w:55,h:450},{x:550,y:1250,w:700,h:65},{x:850,y:700,w:100,h:300}];isMultiplayer=false;startGame();return;}
+  if(mapId==='station'){selectedMap=mapId;MAP_WIDTH=2600;MAP_HEIGHT=2000;walls=[{x:500,y:300,w:500,h:65},{x:1550,y:300,w:500,h:65},{x:650,y:800,w:65,h:500},{x:1850,y:800,w:65,h:500},{x:1050,y:900,w:500,h:65},{x:1100,y:1550,w:400,h:65}];isMultiplayer=false;startGame();return;}
+  if(mapId==='eclipse'){selectedMap=mapId;MAP_WIDTH=2400;MAP_HEIGHT=2400;walls=[{x:400,y:400,w:500,h:60},{x:1500,y:400,w:500,h:60},{x:400,y:1900,w:500,h:60},{x:1500,y:1900,w:500,h:60},{x:1100,y:800,w:200,h:800}];isMultiplayer=false;startGame();return;}
+  oldSetupMap515(mapId);
+};
+document.getElementById('mapCybercity').addEventListener('click',()=>{UI.mapOverlay.classList.remove('show');setupMap('cybercity');});
+document.getElementById('mapLab').addEventListener('click',()=>{UI.mapOverlay.classList.remove('show');setupMap('lab');});
+document.getElementById('mapStation').addEventListener('click',()=>{UI.mapOverlay.classList.remove('show');setupMap('station');});
+document.getElementById('mapEclipse').addEventListener('click',()=>{UI.mapOverlay.classList.remove('show');setupMap('eclipse');});
+
+// Дополнительные типы противников и новый режим волн.
+ENEMY_TYPES.zombie={color:'#8cff00',r:15,hp:38,speed:82,damage:12,coin:2,score:18,shoot:false};
+ENEMY_TYPES.brute={color:'#54b000',r:26,hp:160,speed:42,damage:24,coin:5,score:45,shoot:false};
+ENEMY_TYPES.spitter={color:'#b6ff33',r:16,hp:52,speed:60,damage:9,coin:3,score:30,shoot:true,shootCd:2.1,bulletSpeed:190,keepDist:230};
+ENEMY_TYPES.overlord={color:'#ff003c',r:58,hp:2600,speed:38,damage:38,coin:45,score:650,shoot:true,shootCd:0.85,bulletSpeed:250,keepDist:260,boss:true};
+const spawnEnemyBase515=spawnEnemy;
+spawnEnemy=function(type,x,y){spawnEnemyBase515(type,x,y);const e=G.enemies[G.enemies.length-1];if(!e)return;if(type==='overlord'){e.hp*=1+Math.max(0,G.wave-10)*0.12;e.maxHp=e.hp;}if(selectedMode515==='red'){e.hp*=1.35;e.maxHp=e.hp;e.damage*=1.4;e.speed*=1.12;e.coin=Math.ceil(e.coin*1.6);e.color='#ff003c';}};
+startWave=function(){
+  G.wave++;
+  if(G.wave%10===0) G.spawnQueue=['overlord'];
+  else if(G.wave%5===0) G.spawnQueue=['boss'];
+  else if(selectedMode515==='zombie'){
+    G.spawnQueue=[];const count=5+G.wave*2;
+    for(let i=0;i<count;i++) G.spawnQueue.push(G.wave>=4&&i%7===0?'brute':(G.wave>=3&&i%5===0?'spitter':'zombie'));
+    G.spawnQueue.sort(()=>Math.random()-.5);
+  } else G.spawnQueue=buildWave(G.wave);
+  G.spawnTimer=0;G.waveActive=true;
+  const label=G.wave%10===0?'БЕЗДНА: OVERLORD':G.wave%5===0?'БОСС!':selectedMode515==='zombie'?'ОРДА ЗОМБИ '+G.wave:selectedMode515==='red'?'КРАСНАЯ ВОЛНА '+G.wave:'ВОЛНА '+G.wave;
+  spawnFloatText(W/2,H/2-60,label,selectedMode515==='zombie'?'#8cff00':'#ff003c');updateHUD();
+};
+const createPlayerBase515=createPlayer;
+createPlayer=function(){const p=createPlayerBase515();p.skinColor=SKIN_COLORS515[myUser?.skin||'cyan']||'#00ffff';p.skin=myUser?.skin||'cyan';return p;};
+const oldStartGame515=startGame;
+startGame=function(){G.mode515=selectedMode515;G.kills=0;G.killStreak515=0;G.killStreakTimer515=0;G.enemiesKilled515=0;oldStartGame515();};
+const oldKillEnemy515=killEnemy;
+killEnemy=function(e){if(e._counted515)return;e._counted515=true;G.kills=(G.kills||0)+1;G.killStreak515=(G.killStreak515||0)+1;G.killStreakTimer515=3.5;if(G.killStreak515===5||G.killStreak515===10||G.killStreak515===20){const bonus=G.killStreak515*2;G.coinsTotal+=bonus;spawnFloatText(e.x,e.y-50,'KILLSTREAK x'+G.killStreak515+' +'+bonus+' 💰','#ffd700');}oldKillEnemy515(e);};
+const oldUpdate515=update;
+update=function(dt){oldUpdate515(dt);if(G.killStreakTimer515>0){G.killStreakTimer515-=dt;if(G.killStreakTimer515<=0)G.killStreak515=0;}};
+const oldUpdateHUD515=updateHUD;
+updateHUD=function(){oldUpdateHUD515();if(G.player&&UI.wave){const prefix=G.mode515==='zombie'?'🧟 ':G.mode515==='red'?'🩸 ':'';UI.wave.textContent=prefix+'Волна '+Math.max(1,G.wave);}};
+// Скин применяется к персонажу сразу после смены в меню.
+
+// Экран смерти отдельный: не трогаем DOM главного меню и не перезагружаем страницу.
+const gameOverOverlay515=document.createElement('div');
+gameOverOverlay515.id='gameOverOverlay515';
+gameOverOverlay515.className='overlay';
+gameOverOverlay515.style.zIndex='10020';
+gameOverOverlay515.innerHTML='<h1>ТЫ ПАЛ</h1><h2 id="gameOverStats515"></h2><div id="runSaveResult515" style="color:#00ff88;text-align:center;margin:10px;">СОХРАНЯЕМ РЕЗУЛЬТАТ...</div><button class="btn" id="gameOverMenuBtn515">В МЕНЮ</button>';
+document.body.appendChild(gameOverOverlay515);
+function returnToMenu515(){
+  gameOverOverlay515.classList.remove('show');
+  UI.auth.classList.remove('show');
+  UI.menu.classList.add('show');
+  UI.pauseOverlay.classList.remove('show');
+  G.state='menu';
+  stick.dx=0;stick.dy=0;hideStick();
+  UI.pauseBtn.textContent='⏸';
+  UI.hud.style.display='none';
+  UI.pauseBtn.style.display='none';
+  UI.fireBtn.style.display='none';
+  UI.swapBtn.style.display='none';
+  UI.fpsCounter.style.display='none';
+}
+document.getElementById('gameOverMenuBtn515').addEventListener('click',returnToMenu515);
+
+// Результат забега сохраняется сервером: опыт, кристаллы, уровень и ежедневные задания.
+gameOver=async function(){
+  if(G.state==='gameover')return;
+  G.state='gameover';
+  UI.fpsCounter.style.display='none';UI.hud.style.display='none';UI.pauseBtn.style.display='none';UI.fireBtn.style.display='none';UI.swapBtn.style.display='none';
+  UI.menu.classList.remove('show');
+  const score=G.score||0,kills=G.kills||0,wave=G.wave||0;
+  document.getElementById('gameOverStats515').textContent='Счёт: '+score+' · Убийства: '+kills+' · Волна: '+wave;
+  document.getElementById('runSaveResult515').textContent='СОХРАНЯЕМ РЕЗУЛЬТАТ...';
+  gameOverOverlay515.classList.add('show');
+  if(myUser&&authToken){
+    try{
+      const data=await jsonFetch515('/api/save_run','POST',{score,kills,wave});
+      myUser=data.user;
+      document.getElementById('runSaveResult515').textContent='+'+data.earned+' 💎 · +'+data.xp+' XP · УРОВЕНЬ '+myUser.level+(data.newlyUnlocked&&data.newlyUnlocked.length?' · 🏅 '+data.newlyUnlocked.map(a=>a.name).join(', '):'');
+    }catch(e){document.getElementById('runSaveResult515').textContent='Не удалось сохранить: '+e.message;}
+  }else{
+    document.getElementById('runSaveResult515').textContent='Результат не сохранён: нет авторизации';
+  }
+};
+
+// Скины: сервер проверяет баланс, владение и выбранный облик.
+async function openSkins515(){UI.menu.classList.remove('show');skinsOverlay515.classList.add('show');skinsList515.innerHTML='ЗАГРУЗКА...';try{const d=await jsonFetch515('/api/skins');myUser={...myUser,...d.user};document.getElementById('skinsBalance').textContent='💎 Кристаллы: '+myUser.crystals;const names={cyan:'NEON CYAN',magenta:'MAGENTA',toxic:'TOXIC',gold:'GOLD',crimson:'CRIMSON',glitch:'SECRET GLITCH'};skinsList515.innerHTML=Object.keys(d.skins).map(id=>{const owned=(myUser.owned_skins||['cyan']).includes(id),equipped=myUser.skin===id,color=SKIN_COLORS515[id]||'#fff',price=d.skins[id].price;return `<div style="display:flex;align-items:center;gap:12px;padding:12px;border:1px solid ${color};border-radius:12px;background:#09091b;"><div style="width:28px;height:28px;border-radius:50%;background:${color};box-shadow:0 0 16px ${color};"></div><div style="flex:1;color:#fff;"><b>${names[id]||id}</b><div style="font-size:12px;color:#aaa;">${owned?'Открыт':(d.skins[id].secret?'Секретная награда':price+' 💎')}</div></div><button class="btn" style="margin:0;padding:8px 10px;font-size:11px;${equipped?'border-color:#00ff88;color:#00ff88;':''}" ${(equipped||(!owned&&d.skins[id].secret))?'disabled':''} onclick="skinAction515('${id}',${owned})">${equipped?'ВЫБРАН':owned?'ВЫБРАТЬ':d.skins[id].secret?'СЕКРЕТ':'КУПИТЬ'}</button></div>`;}).join('');}catch(e){skinsList515.textContent=e.message;}}
+window.skinAction515=async(id,owned)=>{try{const d=await jsonFetch515(owned?'/api/skins/equip':'/api/skins/buy','POST',{skinId:id});myUser={...myUser,...d.user};if(G.player){G.player.skin=id;G.player.skinColor=SKIN_COLORS515[id]||'#00ffff';}await openSkins515();}catch(e){alert(e.message);}};
+document.getElementById('skinsBtn').addEventListener('click',openSkins515);
+document.getElementById('skinsCloseBtn').addEventListener('click',()=>close515(skinsOverlay515));
+
+// Боевой пропуск и ежедневные задания.
+async function openPass515(){UI.menu.classList.remove('show');passOverlay515.classList.add('show');passList515.innerHTML='ЗАГРУЗКА...';try{const d=await jsonFetch515('/api/battlepass');document.getElementById('passXp').textContent='⭐ '+d.xp+' XP · УРОВЕНЬ '+d.level;dailyMissions515.innerHTML=`ЕЖЕДНЕВНЫЕ ЗАДАНИЯ<br>Убийства: ${d.daily.kills}/50 · Волны: ${d.daily.waves}/10 · Очки: ${d.daily.score}/3000`;passList515.innerHTML=d.tiers.map(t=>{const claimed=d.claims.includes(t.id),ready=d.xp>=t.xp;return `<div style="display:flex;align-items:center;gap:10px;padding:12px;border:1px solid ${claimed?'#00ff88':'#8b35ff'};border-radius:12px;background:#09091b;color:#fff;"><div style="flex:1;"><b>${t.reward}</b><div style="font-size:12px;color:#aaa;">Нужно ${t.xp} XP</div></div><button class="btn" style="margin:0;padding:8px;font-size:11px;" ${claimed||!ready?'disabled':''} onclick="claimPass515('${t.id}')">${claimed?'ПОЛУЧЕНО':ready?'ЗАБРАТЬ':'ЗАКРЫТО'}</button></div>`;}).join('');}catch(e){passList515.textContent=e.message;}}
+window.claimPass515=async(id)=>{try{const d=await jsonFetch515('/api/battlepass/claim','POST',{tierId:id});myUser=d.user;alert(d.message);openPass515();}catch(e){alert(e.message);}};
+document.getElementById('battlePassBtn').addEventListener('click',openPass515);
+document.getElementById('passCloseBtn').addEventListener('click',()=>close515(passOverlay515));
+
+// Таблица лидеров загружается с сервера.
+const achievementsOverlay515=document.getElementById('achievementsOverlay');
+async function openAchievements515(){UI.menu.classList.remove('show');achievementsOverlay515.classList.add('show');const list=document.getElementById('achievementsList'),summary=document.getElementById('achievementsSummary');list.textContent='ЗАГРУЗКА...';try{const d=await jsonFetch515('/api/achievements');const done=d.achievements.filter(a=>a.unlocked).length;summary.textContent=`Открыто: ${done}/${d.achievements.length}`;list.innerHTML=d.achievements.map(a=>`<div style="display:flex;align-items:center;gap:12px;padding:12px;border:1px solid ${a.unlocked?'#ffd700':'#555577'};border-radius:11px;background:${a.unlocked?'#211a08':'#09091b'};color:#fff;opacity:${a.unlocked?1:.78};"><div style="font-size:27px;">${a.unlocked?a.icon:'🔒'}</div><div style="flex:1;text-align:left;"><b style="color:${a.unlocked?'#ffe58a':'#d7d7e8'};">${a.name}</b><div style="font-size:12px;color:#b9c3d8;margin-top:3px;">${a.description}</div><div style="font-size:11px;color:#ffd76b;margin-top:4px;">Награда: +${a.reward} 💎</div></div><b style="font-size:11px;color:${a.unlocked?'#00ff88':'#888'};">${a.unlocked?'ОТКРЫТО':'ЗАКРЫТО'}</b></div>`).join('');}catch(e){list.textContent=e.message;}}
+document.getElementById('achievementsBtn').addEventListener('click',openAchievements515);
+document.getElementById('achievementsCloseBtn').addEventListener('click',()=>close515(achievementsOverlay515));
+
+async function openLeaderboard515(){UI.menu.classList.remove('show');leaderboardOverlay515.classList.add('show');leaderboardList515.textContent='ЗАГРУЗКА...';try{const d=await jsonFetch515('/api/stats/leaderboard');leaderboardList515.innerHTML=d.leaderboard.length?d.leaderboard.map((u,i)=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:10px;border-bottom:1px solid #ffffff22;"><b style="color:${i===0?'#ffd700':i<3?'#00ffff':'#fff'}">#${i+1} ${u.username}</b><span>УР. ${u.level}</span><span>${u.total_score} очк.</span></div>`).join(''):'Пока нет результатов';}catch(e){leaderboardList515.textContent=e.message;}}
+document.getElementById('leaderboardBtn').addEventListener('click',openLeaderboard515);
+document.getElementById('leaderboardCloseBtn').addEventListener('click',()=>close515(leaderboardOverlay515));
+
+// Пасхалка: семь нажатий по заголовку открывают секретный скин и карту Eclipse.
+const titleNode515=document.getElementById('welcomeText');
+if(titleNode515)titleNode515.addEventListener('click',()=>{titleTaps515++;clearTimeout(titleTapTimer515);titleTapTimer515=setTimeout(()=>titleTaps515=0,2500);if(titleTaps515>=7){titleTaps515=0;jsonFetch515('/api/easteregg','POST',{code:'NEON777'}).then(d=>{myUser={...myUser,...d.user};document.getElementById('mapEclipse').style.display='block';localStorage.setItem('neon_eclipse_unlocked','1');alert(d.already?'Секрет уже открыт!':'ПАСХАЛКА НАЙДЕНА! СКИН GLITCH, КАРТА ECLIPSE И NC-Ø GHOST PROTOCOL ОТКРЫТЫ!');}).catch(e=>alert(e.message));}});
+if(localStorage.getItem('neon_eclipse_unlocked')==='1')document.getElementById('mapEclipse').style.display='block';
+
+// Multiplayer 2.0: до шести участников, две команды и отображение всех союзников.
+const oldConnectSocket515=connectSocket;
+connectSocket=function(){oldConnectSocket515();if(socket){socket.on('opponent_update',d=>{if(d&&d.id)remotePlayers515[d.id]=d;});socket.on('players_update',players=>{const live=new Set(players.map(p=>p.id));Object.keys(remotePlayers515).forEach(id=>{if(!live.has(id))delete remotePlayers515[id];});});}};
+const oldRender515=render;
+render=function(){oldRender515();if(!Object.keys(remotePlayers515).length)return;ctx.save();ctx.font='bold 12px Arial';ctx.textAlign='center';for(const id in remotePlayers515){const p=remotePlayers515[id];if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;if(G.opponent&&G.opponent.id===id)continue;const x=p.x-Camera.x,y=p.y-Camera.y;if(x<-40||y<-40||x>W+40||y>H+40)continue;const col=p.team==='CYBER'?'#aa66ff':'#00ffff';ctx.fillStyle=col;ctx.shadowColor=col;ctx.shadowBlur=14;ctx.beginPath();ctx.arc(x,y,15,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#fff';ctx.fillText((p.name||'Союзник')+' · '+(p.team||''),x,y-23);}ctx.restore();};
+
+// Классический одиночный запуск всегда сбрасывает режим на классику.
+UI.singleBtn.addEventListener('click',()=>{selectedMode515='classic';});
+
+
+// ===== NEON ESPORTS 2v2 CLIENT =====
+const esportsOverlay=document.getElementById('esportsOverlay');
+const esportsFetch=async(path,method='GET',body=null)=>{const opt={method,headers:{'Authorization':'Bearer '+authToken,'Content-Type':'application/json'}};if(body)opt.body=JSON.stringify(body);const r=await fetch(SERVER_URL+path,opt);const d=await r.json();if(!r.ok||d.error)throw new Error(d.error||'Ошибка сервера');return d;};
+async function refreshEsports(){try{const [p,t,r,tours]=await Promise.all([esportsFetch('/api/esports/profile'),esportsFetch('/api/esports/team'),esportsFetch('/api/esports/leaderboard'),esportsFetch('/api/esports/tournaments')]);const s=p.stats;document.getElementById('esportsProfile').innerHTML=`<b>${p.user.username}</b> · ELO <b style="color:#ffd76b">${s.rating}</b> · ${s.wins}W / ${s.losses}L / ${s.draws}D · ${s.matches} матчей`;document.getElementById('esportsTeamInfo').textContent=t.team?`[${t.team.tag}] ${t.team.name} · ${t.team.members.map(x=>x.username).join(' + ')} · капитан: ${t.team.captain_id===myUser.id?'ты':'напарник'}`:'Ты пока не состоишь в команде';document.getElementById('esportsRanking').innerHTML=r.leaderboard.map((x,i)=>`<div style="padding:6px;border-bottom:1px solid #ffffff22">#${i+1} ${x.username} — ${x.rating} ELO · ${x.wins} побед</div>`).join('')||'Пока пусто';document.getElementById('esportsTournaments').innerHTML=tours.tournaments.map(x=>`<div style="padding:7px;border-bottom:1px solid #ffffff22">${x.name} · ${x.team_count}/${x.max_teams} команд · ${x.status}</div>`).join('')||'Турниров пока нет';}catch(e){document.getElementById('esportsProfile').textContent=e.message;}}
+document.getElementById('esportsBtn').addEventListener('click',()=>{UI.menu.classList.remove('show');esportsOverlay.classList.add('show');refreshEsports();});document.getElementById('esportsClose').addEventListener('click',()=>close515(esportsOverlay));
+document.getElementById('esportsCreateTeam').addEventListener('click',async()=>{try{await esportsFetch('/api/esports/team/create','POST',{name:document.getElementById('esportsTeamName').value,tag:document.getElementById('esportsTeamTag').value});await refreshEsports();}catch(e){alert(e.message);}});
+document.getElementById('esportsJoinTeam').addEventListener('click',async()=>{try{await esportsFetch('/api/esports/team/join','POST',{tag:document.getElementById('esportsJoinTag').value});await refreshEsports();}catch(e){alert(e.message);}});
+document.getElementById('esportsLeaveTeam').addEventListener('click',async()=>{try{await esportsFetch('/api/esports/team/leave','POST',{});await refreshEsports();}catch(e){alert(e.message);}});
+document.getElementById('esportsQueueJoin').addEventListener('click',()=>{if(!socket)return alert('Нет подключения к серверу');socket.emit('esports_queue_join');document.getElementById('esportsQueueStatus').textContent='Ищем соперников 2v2...';});document.getElementById('esportsQueueLeave').addEventListener('click',()=>socket&&socket.emit('esports_queue_leave'));
+const esportsOldConnect=connectSocket;connectSocket=function(){esportsOldConnect();if(!socket)return;socket.on('esports_queue_status',d=>document.getElementById('esportsQueueStatus').textContent=d.queued?'В очереди · позиция '+d.position:'Поиск остановлен');socket.on('esports_queue_error',m=>{document.getElementById('esportsQueueStatus').textContent=m;alert(m);});socket.on('esports_match_found',d=>{document.getElementById('esportsQueueStatus').textContent='МАТЧ НАЙДЕН · '+d.code+' · ТВОЯ КОМАНДА '+d.yourTeam;myRoomId=d.code;isMultiplayer=true;selectedMode515='classic';selectedMap='cybercity';MAP_WIDTH=2200;MAP_HEIGHT=2200;walls=[{x:260,y:300,w:360,h:70},{x:900,y:250,w:70,h:420},{x:1350,y:650,w:420,h:70},{x:400,y:1250,w:80,h:420},{x:1500,y:1450,w:400,h:80},{x:850,y:1750,w:350,h:70}];esportsOverlay.classList.remove('show');UI.menu.classList.remove('show');startGame();});};
+
+// ===== SPECTATOR MODE =====
+const spectatorOverlay=document.getElementById('spectatorOverlay');
+let spectatorMode515=false, spectatorRoom515=null, spectatorTarget515=null;
+const spectatorNames515=()=>Object.values(remotePlayers515).filter(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y));
+function spectatorRefresh515(){
+  const players=spectatorNames515();
+  if(!players.length){document.getElementById('spectatorTargetLabel').textContent='Ждём данные игроков...';document.getElementById('spectatorScoreboard').textContent='Игроки ещё не передали координаты';return;}
+  if(!players.some(p=>p.id===spectatorTarget515))spectatorTarget515=players[0].id;
+  const target=players.find(p=>p.id===spectatorTarget515)||players[0];
+  document.getElementById('spectatorTargetLabel').textContent='НАБЛЮДЕНИЕ: '+(target.name||'Игрок')+' · '+(target.team||'КОМАНДА');
+  document.getElementById('spectatorScoreboard').innerHTML=players.map(p=>'<div class="spectator-row">'+(p.id===spectatorTarget515?'▶ ':'')+(p.name||'Игрок')+' · '+(p.team||'NEON')+'</div>').join('');
+}
+function spectatorStart515(code){
+  if(!socket)return alert('Нет подключения к серверу');
+  code=String(code||'').trim().toUpperCase();if(!code)return;
+  socket.emit('spectate_match',{roomId:code});
+}
+document.getElementById('spectatorOpenBtn').addEventListener('click',()=>{const code=prompt('Введи код активного матча (например, ESABC123):');if(code)spectatorStart515(code);});
+document.getElementById('spectatorPrevBtn').addEventListener('click',()=>{const a=spectatorNames515();if(!a.length)return;let i=a.findIndex(p=>p.id===spectatorTarget515);spectatorTarget515=a[(i-1+a.length)%a.length].id;spectatorRefresh515();});
+document.getElementById('spectatorNextBtn').addEventListener('click',()=>{const a=spectatorNames515();if(!a.length)return;let i=a.findIndex(p=>p.id===spectatorTarget515);spectatorTarget515=a[(i+1)%a.length].id;spectatorRefresh515();});
+document.getElementById('spectatorExitBtn').addEventListener('click',()=>{
+  if(socket&&spectatorRoom515)socket.emit('spectate_leave',{roomId:spectatorRoom515});
+  spectatorMode515=false;spectatorRoom515=null;spectatorTarget515=null;isMultiplayer=false;myRoomId=null;spectatorOverlay.classList.remove('show');
+  UI.menu.classList.add('show');G.state='menu';G.player=null;UI.hud.style.display='none';UI.pauseBtn.style.display='none';UI.fireBtn.style.display='none';UI.swapBtn.style.display='none';UI.chatBox.classList.remove('show');UI.playersList.classList.remove('show');
+});
+const spectatorBaseConnect515=connectSocket;
+connectSocket=function(){spectatorBaseConnect515();if(!socket)return;
+  socket.on('spectator_joined',d=>{
+    spectatorMode515=true;spectatorRoom515=d.roomId;selectedMap='cybercity';MAP_WIDTH=2200;MAP_HEIGHT=2200;walls=[{x:260,y:300,w:360,h:70},{x:900,y:250,w:70,h:420},{x:1350,y:650,w:420,h:70},{x:400,y:1250,w:80,h:420},{x:1500,y:1450,w:400,h:80},{x:850,y:1750,w:350,h:70}];remotePlayers515={};(d.players||[]).forEach(p=>remotePlayers515[p.id]=p);
+    spectatorTarget515=(d.players&&d.players[0]&&d.players[0].id)||null;
+    UI.menu.classList.remove('show');UI.auth.classList.remove('show');spectatorOverlay.classList.add('show');
+    isMultiplayer=true;myRoomId=d.roomId;G.enemies=[];G.bullets=[];G.enemyBullets=[];G.player={x:MAP_WIDTH/2,y:MAP_HEIGHT/2,aimAngle:0};G.state='spectating';UI.hud.style.display='none';UI.pauseBtn.style.display='none';UI.fireBtn.style.display='none';UI.swapBtn.style.display='none';UI.chatBox.classList.remove('show');UI.playersList.classList.remove('show');UI.fpsCounter.style.display='block';spectatorRefresh515();
+  });
+  socket.on('spectator_error',m=>alert(m||'Не удалось подключиться к матчу'));
+  socket.on('spectator_players_update',players=>{remotePlayers515={};(players||[]).forEach(p=>remotePlayers515[p.id]=p);if(!remotePlayers515[spectatorTarget515])spectatorTarget515=Object.keys(remotePlayers515)[0]||null;spectatorRefresh515();});
+};
+const spectatorRenderBase515=render;
+render=function(){
+  if(spectatorMode515){const a=spectatorNames515();const target=a.find(p=>p.id===spectatorTarget515)||a[0];if(target){G.player.x=target.x;G.player.y=target.y;G.player.aimAngle=target.angle||0;Camera.x=target.x-W/2;Camera.y=target.y-H/2;}spectatorRefresh515();}
+  spectatorRenderBase515();
+};
+
+// ===== FROST RAID 6.0: ГОРИЗОНТАЛЬНЫЙ ИНТЕРФЕЙС И ПОДТВЕРЖДЕНИЕ СТАРТА =====
+(()=>{
+ const overlay=document.getElementById('frostRaidOverlay'); if(!overlay)return;
+ const profile=document.getElementById('raidProfile'), armorShop=document.getElementById('raidArmorShop'), mapsBox=document.getElementById('raidMaps'), message=document.getElementById('raidMessage'), startBtn=document.getElementById('raidStartBtn');
+ const mapList=[
+  ['frost_base','☢ Радиационная база',true,1],['frozen_metro','☢ Заражённое метро',true,8],['nuclear_complex','☢ Ядерный комплекс',true,8],
+  ['snow_outpost','❄ Снежный аванпост',false,1],['ice_depot','❄ Ледяное депо',false,1],['abandoned_village','❄ Заброшенный посёлок',false,1],['arctic_bunker','❄ Арктический бункер',false,1]
+ ];
+ let raidData=null, selectedMap=null, starting=false;
+ function mapLabel(id){const x=mapList.find(m=>m[0]===id);return x?x[1]:id;}
+ function updateSelection(){
+  mapsBox.querySelectorAll('[data-map]').forEach(b=>b.classList.toggle('selected',b.dataset.map===selectedMap));
+  const hasActiveRaid=!!(raidData&&raidData.activeRaid);
+  startBtn.disabled=!selectedMap||starting||hasActiveRaid;
+  if(hasActiveRaid&&!starting){message.textContent='У ТЕБЯ УЖЕ ЕСТЬ АКТИВНЫЙ РЕЙД. Вернись в него или заверши его.';message.style.color='#ffcf70';}
+  else if(selectedMap&&!starting){message.textContent='ВЫБРАНА КАРТА: '+mapLabel(selectedMap)+' · Нажми «НАЧАТЬ РЕЙД»';message.style.color='#b9f4ff';}
+ }
+ function renderMaps(maps){
+  mapsBox.innerHTML=mapList.map(([id,label,radiation,unlock])=>{const m=maps&&maps[id]||{};const req=m.unlock||unlock;const rad=m.radiation===undefined?radiation:m.radiation;return `<button type="button" class="btn${selectedMap===id?' selected':''}" data-map="${id}" style="${rad?'border-color:#ffcf43;color:#ffe27c':''}">${label}<br><small>${rad?'ДОСТУП: БРОНЯ V+':'БЕЗ РАДИАЦИИ'} · ${req>1?'С 8 УРОВНЯ':'ОТКРЫТА'}</small></button>`;}).join('');
+  mapsBox.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{selectedMap=b.dataset.map;updateSelection();});
+ }
+ renderMaps(null);
+ async function refresh(){
+  try{
+   raidData=await jsonFetch515('/api/raid/state');const s=raidData.state;
+   profile.innerHTML=`<b>💎 ${s.crystals} кристаллов</b><br>Уровень игрока: ${s.level}<br>Экипирована броня: <b style="color:#73eaff">${s.equipped_armor} уровень</b><br>На складе: ${s.armor_inventory.map(x=>'Броня '+x).join(' · ')}<br>Добыча в хранилище: ${s.stash.length} предметов`;
+   armorShop.innerHTML=[2,3,4,5,6].map(l=>{const owned=s.armor_inventory.includes(l);return `<button type="button" class="btn" data-armor="${l}">${owned?'НАДЕТЬ':'КУПИТЬ'}<br>БРОНЯ ${l}<br>${owned?'✓':raidData.prices[l]+' 💎'}</button>`}).join('');
+   renderMaps(raidData.maps);
+   armorShop.querySelectorAll('[data-armor]').forEach(b=>b.onclick=async()=>{const level=Number(b.dataset.armor);b.disabled=true;try{const owned=s.armor_inventory.includes(level);await jsonFetch515(owned?'/api/raid/armor/equip':'/api/raid/armor/buy','POST',{level});await refresh();}catch(e){message.textContent=e.message;message.style.color='#ff7272';}finally{b.disabled=false;}});
+   if(raidData.activeRaid){message.textContent='У ТЕБЯ УЖЕ ЕСТЬ АКТИВНЫЙ РЕЙД. Заверши его перед новым стартом.';message.style.color='#ffcf70';}
+   else if(!selectedMap){message.textContent='Выбери карту. Рейд пока НЕ создан.';message.style.color='#b9f4ff';}
+   updateSelection();
+  }catch(e){profile.textContent='Ошибка загрузки склада: '+e.message;message.textContent='Проверь соединение с сервером.';message.style.color='#ffcf70';}
+ }
+ startBtn.addEventListener('click',async()=>{
+  if(!selectedMap||starting)return;
+  starting=true;startBtn.disabled=true;message.style.color='#b9f4ff';message.textContent='ПОДГОТОВКА РЕЙДА...';
+  try{
+   const d=await jsonFetch515('/api/raid/enter','POST',{mapId:selectedMap});
+   if(!d||!d.raidId||!d.map)throw new Error('Сервер вернул неполные данные рейда.');
+   if(raidData)raidData.activeRaid={id:d.raidId,map_id:selectedMap};
+   // Сервер подтвердил создание рейда: закрываем меню и запускаем игровой цикл.
+   window.currentFrostRaid={id:d.raidId,mapId:selectedMap,mapName:d.map.name,armor:d.armor};
+   overlay.classList.remove('show');
+   G.isFrostRaid=true;
+   startGame();
+  }catch(e){message.textContent=e.message;message.style.color='#ff7272';}
+  finally{starting=false;startBtn.disabled=!selectedMap||!!(raidData&&raidData.activeRaid);}
+ });
+ document.getElementById('frostRaidOpenBtn').addEventListener('click',()=>{UI.menu.classList.remove('show');overlay.classList.add('show');selectedMap=null;renderMaps(raidData&&raidData.maps);updateSelection();refresh();});
+ document.getElementById('raidCloseBtn').addEventListener('click',()=>{overlay.classList.remove('show');UI.menu.classList.add('show');});
+})();
+
+// Зимний снегопад: лёгкий canvas-эффект, не перехватывает нажатия и не меняет игровую физику.
+(()=>{
+ const canvas=document.getElementById('winterSnow'); if(!canvas)return;
+ const c=canvas.getContext('2d'); if(!c)return;
+ let w=0,h=0,flakes=[]; const mobile=()=>window.innerWidth<700;
+ function resize(){w=canvas.width=window.innerWidth;h=canvas.height=window.innerHeight;const count=mobile()?42:78;flakes=Array.from({length:count},()=>({x:Math.random()*w,y:Math.random()*h,r:1+Math.random()*2.5,v:.45+Math.random()*1.25,dr:(Math.random()-.5)*.55,a:.25+Math.random()*.65,phase:Math.random()*6.28}));}
+ function draw(){c.clearRect(0,0,w,h);for(const f of flakes){f.y+=f.v;f.x+=f.dr+Math.sin(f.phase+=.012)*.25;if(f.y>h+5){f.y=-5;f.x=Math.random()*w;}if(f.x>w+5)f.x=-5;if(f.x< -5)f.x=w+5;c.beginPath();c.arc(f.x,f.y,f.r,0,Math.PI*2);c.fillStyle=`rgba(218,245,255,${f.a})`;c.shadowBlur=7;c.shadowColor='#9deaff';c.fill();}requestAnimationFrame(draw);}
+ resize();window.addEventListener('resize',resize,{passive:true});draw();
+})();
+
+
+// Экспорт базы доступен только создателю; сервер повторно проверяет права.
+document.getElementById('downloadDbBtn')?.addEventListener('click', async () => {
+  if (!authToken || !myUser || myUser.role !== 'creator') { alert('Скачивание доступно только создателю проекта.'); return; }
+  const btn = document.getElementById('downloadDbBtn');
+  const oldText = btn.textContent; btn.disabled = true; btn.textContent = 'ПОДГОТОВКА БАЗЫ...';
+  try {
+    const response = await fetch(SERVER_URL + '/api/admin/database/export', { headers: { 'Authorization': 'Bearer ' + authToken } });
+    if (!response.ok) {
+      let message = 'Ошибка скачивания: ' + response.status;
+      try { const data = await response.json(); if (data.error) message = data.error; } catch (_) {}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a'); link.href = url; link.download = 'game.db';
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    alert('Сервер подготовил game.db. Если загрузка не началась, проверь разрешение загрузок в приложении.');
+  } catch (error) { alert('Не удалось скачать базу: ' + error.message); }
+  finally { btn.disabled = false; btn.textContent = oldText; }
+});
+</script>
+
+<script>
+// ===== DUEL RANKED CLIENT =====
+(()=>{
+ const overlay=document.getElementById('duelsOverlay');
+ const status=document.getElementById('duelQueueStatus');
+ const stats=document.getElementById('duelStats');
+ const ranking=document.getElementById('duelRankingList');
+ let activeDuelCode=null, activeDuelRanked=false, activeDuelSide="A";
+ async function refreshDuelProfile(){try{const h={Authorization:'Bearer '+authToken};const [p,l]=await Promise.all([fetch(SERVER_URL+'/api/duels/profile',{headers:h}),fetch(SERVER_URL+'/api/duels/leaderboard')]);const pd=await p.json(),ld=await l.json();if(pd.stats)stats.textContent=`Рейтинг: ${pd.stats.rating} RP · Победы: ${pd.stats.wins} · Поражения: ${pd.stats.losses}`;ranking.innerHTML=(ld.leaderboard||[]).slice(0,10).map((x,i)=>`<div style="padding:5px;border-bottom:1px solid #ffffff22">#${i+1} ${x.username} — ${x.rating} RP</div>`).join('')||'Пока нет рейтинга';}catch(e){stats.textContent='Не удалось загрузить рейтинг';}}
+ document.getElementById('duelsBtn').addEventListener('click',()=>{UI.menu.classList.remove('show');overlay.classList.add('show');refreshDuelProfile();});
+ document.getElementById('duelsCloseBtn').addEventListener('click',()=>{overlay.classList.remove('show');UI.menu.classList.add('show');});
+ document.getElementById('duelFindBtn').addEventListener('click',()=>{if(!socket)return alert('Нет подключения к серверу');socket.emit('duel_queue_join');status.textContent='Поиск соперника...';});
+ document.getElementById('duelCancelBtn').addEventListener('click',()=>{if(socket)socket.emit('duel_queue_leave');status.textContent='Поиск остановлен';});
+ document.getElementById('duelCreateLobbyBtn').addEventListener('click',()=>{if(socket)socket.emit('duel_create_lobby');});
+ document.getElementById('duelJoinLobbyBtn').addEventListener('click',()=>{const code=document.getElementById('duelLobbyCodeInput').value.trim().toUpperCase();if(code&&socket)socket.emit('duel_join_lobby',{code});});
+ document.getElementById('duelChallengeBtn').addEventListener('click',()=>{const username=document.getElementById('duelTargetInput').value.trim();if(username&&socket)socket.emit('duel_challenge',{username});});
+ const base=connectSocket;
+ connectSocket=function(){base();if(!socket)return;
+  socket.on('duel_queue_status',d=>status.textContent=d.queued?'Поиск активен · позиция '+(d.position||1):'Поиск остановлен');
+  socket.on('duel_error',m=>{status.textContent=m;alert(m);});
+  socket.on('duel_invite_sent',d=>alert('Вызов отправлен игроку '+d.username));
+  socket.on('duel_invite',d=>{if(confirm(d.from+' вызывает тебя на дуэль 1v1. Принять?'))socket.emit('duel_invite_accept',{inviteId:d.inviteId});});
+  socket.on('duel_lobby_created',d=>{document.getElementById('duelLobbyInfo').textContent='КОД ЛОББИ: '+d.code+' · отправь его сопернику';document.getElementById('duelLobbyCodeInput').value=d.code;});
+  socket.on('duel_match_found',d=>{activeDuelCode=d.code;activeDuelRanked=!!d.ranked;activeDuelSide=d.yourSide||'A';document.getElementById('duelResultBar').style.display=activeDuelRanked?'flex':'none';myRoomId=d.code;isMultiplayer=true;selectedMode515='classic';selectedMap='cybercity';MAP_WIDTH=2200;MAP_HEIGHT=2200;walls=[{x:260,y:300,w:360,h:70},{x:900,y:250,w:70,h:420},{x:1350,y:650,w:420,h:70},{x:400,y:1250,w:80,h:420},{x:1500,y:1450,w:400,h:80},{x:850,y:1750,w:350,h:70}];overlay.classList.remove('show');UI.menu.classList.remove('show');startGame();});
+  socket.on('duel_result_waiting',m=>alert(m));
+  socket.on('duel_rating_updated',d=>{alert(d.message);document.getElementById('duelResultBar').style.display='none';refreshDuelProfile();});
+ };
+ // A result is only accepted after both players independently report the same winner.
+ window.reportDuelWinner=function(won){if(activeDuelCode&&activeDuelRanked&&socket){const side=won?activeDuelSide:(activeDuelSide==='A'?'B':'A');socket.emit('duel_report_result',{code:activeDuelCode,winner:side});}};
+ document.getElementById('duelWonBtn').addEventListener('click',()=>window.reportDuelWinner(true));
+ document.getElementById('duelLostBtn').addEventListener('click',()=>window.reportDuelWinner(false));
+})();
+</script>
+</body>
+</html>
