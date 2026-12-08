@@ -1,4 +1,7 @@
 const express = require('express');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const app = express();
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
@@ -299,6 +302,38 @@ function readAuthUser(req, res) {
 
 
 
+// ===== БЕЗОПАСНОЕ СКАЧИВАНИЕ GAME.DB =====
+// Экспорт доступен только владельцу проекта (creator).
+// Используем SQLite backup API, чтобы получить целостную копию даже при активной игре.
+app.get('/api/admin/database/export', async (req, res) => {
+  const admin = readAuthUser(req, res);
+  if (!admin) return;
+  if (admin.role !== 'creator') {
+    return res.status(403).json({ error: 'Скачивание базы доступно только создателю проекта' });
+  }
+
+  const backupPath = path.join(
+    os.tmpdir(),
+    `neon-ultra-game-${Date.now()}-${Math.random().toString(36).slice(2)}.db`
+  );
+
+  try {
+    await db.backup(backupPath);
+    res.download(backupPath, 'game.db', (error) => {
+      fs.promises.unlink(backupPath).catch(() => {});
+      if (error && !res.headersSent) {
+        console.error('Ошибка отправки game.db:', error);
+        res.status(500).json({ error: 'Не удалось отправить резервную копию базы' });
+      }
+    });
+  } catch (error) {
+    fs.promises.unlink(backupPath).catch(() => {});
+    console.error('Ошибка создания game.db:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Не удалось создать резервную копию базы' });
+    }
+  }
+});
 
 // ===== NUAC STAFF API =====
 function staffAuth(req,res,minimum='moderator'){
