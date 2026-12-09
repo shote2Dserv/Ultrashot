@@ -1,8 +1,5 @@
-const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
-const path = require('path');
-const db = new Database(path.join(__dirname, 'game.db'));
-db.pragma('journal_mode = WAL');
+const db = require('./pg-db');
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
  id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL,
@@ -51,9 +48,16 @@ function publicUser(row) {
   pass_claims:safeJson(row.pass_claims,[]), daily_date:row.daily_date||'', daily_kills:row.daily_kills||0, daily_waves:row.daily_waves||0,
   daily_score:row.daily_score||0, easteregg_found:!!row.easteregg_found, armor_inventory:safeJson(row.armor_inventory,'[1]'), equipped_armor:row.equipped_armor||1, raid_stash:safeJson(row.raid_stash,[]) };
 }
-function ensureCreator(){ if(!db.prepare('SELECT id FROM users WHERE role=?').get('creator')) { const hash=bcrypt.hashSync('CREATOR_PASSWORD_123',10); db.prepare('INSERT INTO users(username,password,role) VALUES(?,?,?)').run('creator',hash,'creator'); console.log('Создан аккаунт creator'); } }
+function ensureCreator(){
+ const creatorName=String(process.env.CREATOR_USERNAME||'creator').trim().slice(0,16);
+ if(db.prepare('SELECT id FROM users WHERE role=?').get('creator')) return;
+ if(!process.env.CREATOR_PASSWORD || process.env.CREATOR_PASSWORD.length<12){ console.warn('Аккаунт creator не создан: задай CREATOR_PASSWORD (минимум 12 символов) в Render.'); return; }
+ const hash=bcrypt.hashSync(process.env.CREATOR_PASSWORD,10);
+ db.prepare('INSERT INTO users(username,password,role) VALUES(?,?,?)').run(creatorName,hash,'creator');
+ console.log('Создан аккаунт creator из переменных окружения');
+ }
 ensureCreator();
-function registerUser(username,password){ if(!username||username.length<3||username.length>16)return{error:'Логин 3-16 символов'}; if(!password||password.length<4)return{error:'Пароль мин. 4 символа'}; if(db.prepare('SELECT id FROM users WHERE username=?').get(username))return{error:'Логин занят'}; const hash=bcrypt.hashSync(password,10); const role=username.toLowerCase()==='creator'?'creator':'player'; const info=db.prepare('INSERT INTO users(username,password,role) VALUES(?,?,?)').run(username,hash,role); return publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid)); }
+function registerUser(username,password){ if(!username||username.length<3||username.length>16)return{error:'Логин 3-16 символов'}; if(!password||password.length<4)return{error:'Пароль мин. 4 символа'}; if(db.prepare('SELECT id FROM users WHERE username=?').get(username))return{error:'Логин занят'}; const hash=bcrypt.hashSync(password,10); const role='player'; const info=db.prepare('INSERT INTO users(username,password,role) VALUES(?,?,?)').run(username,hash,role); return publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid)); }
 function loginUser(username,password){ const u=db.prepare('SELECT * FROM users WHERE username=?').get(username); if(!u||!bcrypt.compareSync(password,u.password))return{error:'Неверный логин или пароль'}; return publicUser(u); }
 function getUserById(id){ return publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(id)); }
 function setUserRole(id,role){ const valid=['player','helper','moderator','admin','creator']; if(!valid.includes(role))return false; db.prepare('UPDATE users SET role=? WHERE id=?').run(role,id); return true; }

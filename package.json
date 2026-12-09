@@ -1,14 +1,19 @@
 {
   "name": "neon-ultra-duel-ranked",
   "version": "5.16.0",
-  "description": "NEON ULTRA backend with ranked 1v1 duels",
+  "description": "NEON ULTRA backend migrated to Neon PostgreSQL",
   "main": "server.js",
-  "scripts": {"start": "node server.js"},
+  "scripts": {
+    "start": "node server.js",
+    "migrate": "node migrate.js",
+    "check-db": "node check-db.js"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "better-sqlite3": "^11.7.0",
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
-    "socket.io": "^4.8.1"
+    "socket.io": "^4.8.1",
+    "pg": "^8.13.1"
   }
 }

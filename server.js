@@ -1,14 +1,12 @@
 const express = require('express');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const app = express();
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
 const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, getAchievements, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
 
-const JWT_SECRET = 'neon_shooter_secret_2024';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || JWT_SECRET.length < 32) throw new Error('Укажи JWT_SECRET (минимум 32 символа) в переменных окружения Render');
 
 // Цены оружия задаются только на сервере — клиент не может подменить стоимость.
 const WEAPON_PRICES = {
@@ -302,36 +300,20 @@ function readAuthUser(req, res) {
 
 
 
-// ===== БЕЗОПАСНОЕ СКАЧИВАНИЕ GAME.DB =====
-// Экспорт доступен только владельцу проекта (creator).
-// Используем SQLite backup API, чтобы получить целостную копию даже при активной игре.
-app.get('/api/admin/database/export', async (req, res) => {
+// ===== РЕЗЕРВНАЯ КОПИЯ POSTGRESQL =====
+// Экспорт доступен только создателю проекта. Это JSON-дамп, не SQLite-файл.
+app.get('/api/admin/database/export', (req, res) => {
   const admin = readAuthUser(req, res);
   if (!admin) return;
-  if (admin.role !== 'creator') {
-    return res.status(403).json({ error: 'Скачивание базы доступно только создателю проекта' });
-  }
-
-  const backupPath = path.join(
-    os.tmpdir(),
-    `neon-ultra-game-${Date.now()}-${Math.random().toString(36).slice(2)}.db`
-  );
-
+  if (admin.role !== 'creator') return res.status(403).json({ error: 'Доступно только создателю проекта' });
   try {
-    await db.backup(backupPath);
-    res.download(backupPath, 'game.db', (error) => {
-      fs.promises.unlink(backupPath).catch(() => {});
-      if (error && !res.headersSent) {
-        console.error('Ошибка отправки game.db:', error);
-        res.status(500).json({ error: 'Не удалось отправить резервную копию базы' });
-      }
-    });
+    const snapshot = db.snapshot();
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename=neon-ultra-postgres-backup.json');
+    res.send(JSON.stringify(snapshot));
   } catch (error) {
-    fs.promises.unlink(backupPath).catch(() => {});
-    console.error('Ошибка создания game.db:', error);
-    if (!res.headersSent) {
-      res.status(500).json({ error: 'Не удалось создать резервную копию базы' });
-    }
+    console.error('Ошибка экспорта PostgreSQL:', error);
+    res.status(500).json({ error: 'Не удалось создать резервную копию базы' });
   }
 });
 
