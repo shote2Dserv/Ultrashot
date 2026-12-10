@@ -3,8 +3,14 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const app = express();
-// Render reverse proxy: use Express's validated client IP, never a client-supplied body/header field.
-app.set('trust proxy', 1);
+// Render's public ingress may include multiple proxy hops (Cloudflare + Render).
+// Trust a bounded, documented hop count rather than the entire X-Forwarded-For chain.
+// If a custom proxy is added in front of Render, adjust TRUST_PROXY_HOPS accordingly.
+const TRUST_PROXY_HOPS = Number.parseInt(process.env.TRUST_PROXY_HOPS || '3', 10);
+if (!Number.isInteger(TRUST_PROXY_HOPS) || TRUST_PROXY_HOPS < 1 || TRUST_PROXY_HOPS > 5) {
+  throw new Error('[CONFIG] TRUST_PROXY_HOPS must be an integer from 1 to 5.');
+}
+app.set('trust proxy', TRUST_PROXY_HOPS);
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
