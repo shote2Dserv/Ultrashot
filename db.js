@@ -11,6 +11,11 @@ CREATE TABLE IF NOT EXISTS user_promos (user_id INTEGER NOT NULL, code TEXT NOT 
 `);
 function addColumn(name, sql) { const cols = db.prepare('PRAGMA table_info(users)').all().map(c=>c.name); if (!cols.includes(name)) db.exec(sql); }
 addColumn('gold', `ALTER TABLE users ADD COLUMN gold INTEGER NOT NULL DEFAULT 0`);
+addColumn('profile_avatar', `ALTER TABLE users ADD COLUMN profile_avatar TEXT NOT NULL DEFAULT 'avatar_default'`);
+addColumn('profile_banner', `ALTER TABLE users ADD COLUMN profile_banner TEXT NOT NULL DEFAULT 'banner_default'`);
+addColumn('profile_description', `ALTER TABLE users ADD COLUMN profile_description TEXT NOT NULL DEFAULT ''`);
+addColumn('verified', `ALTER TABLE users ADD COLUMN verified INTEGER NOT NULL DEFAULT 0`);
+addColumn('verified_by', `ALTER TABLE users ADD COLUMN verified_by INTEGER`);
 addColumn('owned_weapons', `ALTER TABLE users ADD COLUMN owned_weapons TEXT NOT NULL DEFAULT '["pistol"]'`);
 addColumn('equipped_weapon', `ALTER TABLE users ADD COLUMN equipped_weapon TEXT NOT NULL DEFAULT 'pistol'`);
 addColumn('xp', `ALTER TABLE users ADD COLUMN xp INTEGER NOT NULL DEFAULT 0`);
@@ -46,7 +51,7 @@ function publicUser(row) {
   owned_weapons:safeJson(row.owned_weapons,['pistol']), equipped_weapon:row.equipped_weapon||'pistol', xp:row.xp||0, level:row.level||1,
   total_kills:row.total_kills||0, total_score:row.total_score||0, skin:row.skin||'cyan', owned_skins:safeJson(row.owned_skins,['cyan']),
   pass_claims:safeJson(row.pass_claims,[]), daily_date:row.daily_date||'', daily_kills:row.daily_kills||0, daily_waves:row.daily_waves||0,
-  daily_score:row.daily_score||0, easteregg_found:!!row.easteregg_found, armor_inventory:safeJson(row.armor_inventory,'[1]'), equipped_armor:row.equipped_armor||1, raid_stash:safeJson(row.raid_stash,[]) };
+  daily_score:row.daily_score||0, easteregg_found:!!row.easteregg_found, armor_inventory:safeJson(row.armor_inventory,'[1]'), equipped_armor:row.equipped_armor||1, raid_stash:safeJson(row.raid_stash,[]), profile_avatar:row.profile_avatar||'avatar_default', profile_banner:row.profile_banner||'banner_default', profile_description:row.profile_description||'', verified:!!row.verified };
 }
 function ensureCreator(){
  const creatorName=String(process.env.CREATOR_USERNAME||'creator').trim().slice(0,16);
@@ -60,7 +65,7 @@ ensureCreator();
 function registerUser(username,password){ if(!username||username.length<3||username.length>16)return{error:'Логин 3-16 символов'}; if(!password||password.length<4)return{error:'Пароль мин. 4 символа'}; if(db.prepare('SELECT id FROM users WHERE username=?').get(username))return{error:'Логин занят'}; const hash=bcrypt.hashSync(password,10); const role='player'; const info=db.prepare('INSERT INTO users(username,password,role) VALUES(?,?,?)').run(username,hash,role); return publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid)); }
 function loginUser(username,password){ const u=db.prepare('SELECT * FROM users WHERE username=?').get(username); if(!u||!bcrypt.compareSync(password,u.password))return{error:'Неверный логин или пароль'}; return publicUser(u); }
 function getUserById(id){ return publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(id)); }
-function setUserRole(id,role){ const valid=['player','helper','moderator','admin','creator']; if(!valid.includes(role))return false; db.prepare('UPDATE users SET role=? WHERE id=?').run(role,id); return true; }
+function setUserRole(id,role){ const valid=['player','helper','moderator','admin','blogger','creator']; if(!valid.includes(role))return false; db.prepare('UPDATE users SET role=? WHERE id=?').run(role,id); return true; }
 function purchaseWeapon(userId,weaponId,price){ return db.transaction(()=>{const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId); if(!u)return{error:'Пользователь не найден'}; const owned=safeJson(u.owned_weapons,['pistol']); if(owned.includes(weaponId))return{error:'Это оружие уже куплено'}; if(!Number.isSafeInteger(price)||price<1)return{error:'Неверная цена'}; if(u.crystals<price)return{error:'Недостаточно кристаллов'}; owned.push(weaponId); db.prepare('UPDATE users SET crystals=crystals-?,owned_weapons=?,equipped_weapon=? WHERE id=?').run(price,JSON.stringify(owned),weaponId,userId); return{user:getUserById(userId)}; })(); }
 function equipWeapon(userId,weaponId){const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId); if(!u)return{error:'Пользователь не найден'}; if(!safeJson(u.owned_weapons,['pistol']).includes(weaponId))return{error:'Оружие ещё не куплено'}; db.prepare('UPDATE users SET equipped_weapon=? WHERE id=?').run(weaponId,userId); return{user:getUserById(userId)};}
 function createPromo(code,crystals,creatorId){try{db.prepare('INSERT INTO promocodes(code,crystals,creator_id) VALUES(?,?,?)').run(code,crystals,creatorId);return true;}catch{return false;}}
@@ -148,6 +153,8 @@ CREATE TABLE IF NOT EXISTS shop_purchases (
  price INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'purchase', created_at INTEGER DEFAULT (strftime('%s','now'))
 );
 `);
+function addShopColumn(name,sql){const cols=db.prepare('PRAGMA table_info(shop_items)').all().map(c=>c.name);if(!cols.includes(name))db.exec(sql);}
+addShopColumn('currency', `ALTER TABLE shop_items ADD COLUMN currency TEXT NOT NULL DEFAULT 'GOLD'`);
 const DEFAULT_GOLD_ITEMS = [
  ['skin_neon_blade','NEON BLADE','weapon_skin',30,'common','Неоновый стиль оружия'],
  ['skin_frostbite','FROSTBITE','weapon_skin',90,'rare','Ледяной эффект для оружия'],
@@ -163,6 +170,18 @@ const DEFAULT_GOLD_ITEMS = [
 ];
 const seedItem=db.prepare('INSERT OR IGNORE INTO shop_items(id,name,category,price,rarity,description) VALUES(?,?,?,?,?,?)');
 for(const item of DEFAULT_GOLD_ITEMS) seedItem.run(...item);
+
+const GOLD_WEAPON_NAMES = ["ARC-01", "NOVA-02", "CRYO-03", "PRISM-04", "VOLT-05", "PHANTOM-06", "SOLAR-07", "ECHO-08", "QUANTUM-09", "STORM-10", "RIFT-11", "PULSE-12", "ORBIT-13", "ION-14", "FLUX-15", "AURORA-16", "METEOR-17", "VECTOR-18", "SPECTRE-19", "VORTEX-20", "NEBULA-21", "COMET-22", "GLACIER-23", "EMBER-24", "TITAN-25", "WRAITH-26", "PHOTON-27", "BLAZE-28", "FROST-29", "SHADOW-30", "CYCLONE-31", "LUMEN-32", "RADIANT-33", "OBLIVION-34", "PULSE-X35", "STARCORE-36", "NIGHTFALL-37", "SKYBREAK-38", "DELTARAY-39", "OMEGA-40", "VECTOR-X41", "IONSTORM-42", "DARKMATTER-43", "SUNLANCE-44", "ICEBORN-45", "THUNDER-46", "VOIDLINE-47", "REDSHIFT-48", "BLUEFIRE-49", "BLACKICE-50", "ARCTIC-51", "ECLIPSE-52", "AFTERGLOW-53", "HYPERION-54", "ZENITH-55", "RAGNAROK-56", "SINGULARITY-57", "STARFORGE-58", "DEEPSPACE-59", "WILDFIRE-60", "NEONFANG-61", "GHOSTLINE-62", "SKYFALL-63", "MOONRISE-64", "DREADNOUGHT-65", "FIRESTORM-66", "ICEVEIN-67", "LIGHTBRINGER-68", "DARKSTAR-69", "SUPERNOVA-70", "RIFTMAKER-71", "PHASESHIFT-72", "VOIDWALKER-73", "STARBURST-74", "HORIZON-75", "OVERDRIVE-76", "NEXUS-77", "INFINITY-78", "APEX-79", "ASCENSION-80", "OMEGA-X81", "ULTRAVIOLET-82", "POLARIS-83", "ANDROMEDA-84", "EVENTIDE-85", "DAYBREAK-86", "NIGHTCORE-87", "COSMOS-88", "ETERNAL-89", "PARADOX-90", "NEON-PRIME-91", "ZEROPOINT-92", "LASTLIGHT-93", "GODRAY-94", "INFERNO-95", "FROSTNOVA-96", "VOIDCROWN-97", "HYPERDRIVE-98", "ETERNALIS-99", "NU-ONE-100"];
+const goldWeaponSeed=db.prepare("INSERT OR IGNORE INTO shop_items(id,name,category,price,rarity,description,currency) VALUES(?,?,?,?,?,?, 'GOLD')");
+GOLD_WEAPON_NAMES.forEach((name,i)=>{const n=i+1,id='gold_weapon_'+String(n).padStart(3,'0'),price=300+((n-1)*97)%9701,rarity=price>=8000?'legendary':price>=5000?'epic':price>=1800?'rare':'common';goldWeaponSeed.run(id,name,'gold_weapon',price,rarity,'Эксклюзивное оружие NEON ULTRA 6.0. Только GOLD SHOP.');});
+const FRAME_NAMES=['NEON BLUE','VOID PURPLE','GOLD ELITE','RED PROTOCOL','DIAMOND','GALAXY','CYBER ROSE','FROST CROWN','DARK MATTER','PLASMA EDGE','STARFORGE','ROYAL CIRCUIT','OBSIDIAN','AURORA PRIME','INFERNO CORE','QUANTUM RING','NIGHT EMPEROR','CELESTIAL','ULTRA ORIGINAL','CREATOR LEGACY'];
+const FRAME_PRICES=[300,450,600,800,1000,1300,1600,2000,2500,3000,3500,4200,5000,5800,6500,7200,8000,9000,9500,10000];
+const frameSeed=db.prepare("INSERT OR IGNORE INTO shop_items(id,name,category,price,rarity,description,currency) VALUES(?,?,?,?,?,?, 'GOLD')");
+FRAME_NAMES.forEach((name,i)=>frameSeed.run('profile_frame_'+String(i+1).padStart(2,'0'),name,'profile_frame',FRAME_PRICES[i],i>=16?'legendary':i>=9?'epic':i>=4?'rare':'common','Эксклюзивная рамка профиля. Навсегда после покупки.'));
+db.prepare("UPDATE shop_items SET active=0 WHERE id IN ('profile_cyan','profile_glitch')").run();
+const PROFILE_ASSETS=[['avatar_neon','NEON AVATAR','avatar',80,'GOLD'],['avatar_void','VOID AVATAR','avatar',150,'GOLD'],['avatar_cyber','CYBER AVATAR','avatar',250,'GOLD'],['avatar_phantom','PHANTOM AVATAR','avatar',350,'GOLD'],['avatar_crystal','CRYSTAL AVATAR','avatar',200,'CRYSTALS'],['avatar_spectre','SPECTRE AVATAR','avatar',350,'CRYSTALS'],['banner_neon','NEON BANNER','banner',100,'GOLD'],['banner_void','VOID BANNER','banner',180,'GOLD'],['banner_cyber','CYBER BANNER','banner',300,'GOLD'],['banner_aurora','AURORA BANNER','banner',250,'CRYSTALS'],['banner_galaxy','GALAXY BANNER','banner',400,'CRYSTALS']];
+for(const [id,name,category,price,currency] of PROFILE_ASSETS)db.prepare("INSERT OR IGNORE INTO shop_items(id,name,category,price,rarity,description,currency) VALUES(?,?,?,?,?,?,?)").run(id,name,category,price,'rare','Готовый элемент оформления профиля',currency);
+
 const GOLD_CRATES = {
  neon_case:{name:'NEON CASE',price:50,weights:{common:65,rare:25,epic:9,legendary:1}},
  frost_case:{name:'FROST CASE',price:100,weights:{common:35,rare:40,epic:20,legendary:5}},
@@ -173,25 +192,30 @@ function getGoldShop(userId){
  const owned=db.prepare('SELECT item_id FROM user_inventory WHERE user_id=?').all(userId).map(x=>x.item_id);
  const equipped=db.prepare('SELECT category,item_id FROM user_equipped WHERE user_id=?').all(userId);
  const user=db.prepare('SELECT gold FROM users WHERE id=?').get(userId);
- return {gold:user?.gold||0,items,owned,equipped,crates:Object.entries(GOLD_CRATES).map(([id,c])=>({id,...c}))};
+ return {gold:user?.gold||0,crystals:db.prepare('SELECT crystals FROM users WHERE id=?').get(userId)?.crystals||0,items,owned,equipped,crates:Object.entries(GOLD_CRATES).map(([id,c])=>({id,...c}))};
 }
 function buyGoldShopItem(userId,itemId){return db.transaction(()=>{
  const item=db.prepare('SELECT * FROM shop_items WHERE id=? AND active=1').get(itemId);
  if(!item)return {error:'Товар не найден'};
  if(item.category==='container')return {error:'Контейнер нужно открывать отдельно'};
  if(db.prepare('SELECT 1 FROM user_inventory WHERE user_id=? AND item_id=?').get(userId,itemId))return {error:'Этот предмет уже есть в инвентаре'};
- const user=db.prepare('SELECT gold FROM users WHERE id=?').get(userId);if(!user)return {error:'Пользователь не найден'};
- if(user.gold<item.price)return {error:'Недостаточно GOLD'};
- db.prepare('UPDATE users SET gold=gold-? WHERE id=?').run(item.price,userId);
+ const user=db.prepare('SELECT gold,crystals,owned_weapons FROM users WHERE id=?').get(userId);if(!user)return {error:'Пользователь не найден'};
+ const currency=String(item.currency||'GOLD').toUpperCase();if(!['GOLD','CRYSTALS'].includes(currency))return {error:'Неизвестная валюта'};
+ if((currency==='GOLD'?user.gold:user.crystals)<item.price)return {error:currency==='GOLD'?'Недостаточно GOLD':'Недостаточно кристаллов'};
+ if(currency==='GOLD')db.prepare('UPDATE users SET gold=gold-? WHERE id=?').run(item.price,userId);else db.prepare('UPDATE users SET crystals=crystals-? WHERE id=?').run(item.price,userId);
  db.prepare('INSERT INTO user_inventory(user_id,item_id) VALUES(?,?)').run(userId,itemId);
+ if(item.category==='gold_weapon'){const weapons=safeJson(user.owned_weapons,['pistol']);if(!weapons.includes(itemId))weapons.push(itemId);db.prepare('UPDATE users SET owned_weapons=? WHERE id=?').run(JSON.stringify(weapons),userId);}
  db.prepare('INSERT INTO shop_purchases(user_id,item_id,price,kind) VALUES(?,?,?,?)').run(userId,itemId,item.price,'purchase');
- return {success:true,item,gold:db.prepare('SELECT gold FROM users WHERE id=?').get(userId).gold};
+ const balances=db.prepare('SELECT gold,crystals FROM users WHERE id=?').get(userId);return {success:true,item,gold:balances.gold,crystals:balances.crystals,user:getUserById(userId)};
 })();}
 function equipGoldShopItem(userId,itemId){return db.transaction(()=>{
  const item=db.prepare('SELECT * FROM shop_items WHERE id=? AND active=1').get(itemId);if(!item)return {error:'Предмет не найден'};
  if(!db.prepare('SELECT 1 FROM user_inventory WHERE user_id=? AND item_id=?').get(userId,itemId))return {error:'Предмет не куплен'};
  db.prepare('INSERT INTO user_equipped(user_id,category,item_id) VALUES(?,?,?) ON CONFLICT(user_id,category) DO UPDATE SET item_id=excluded.item_id').run(userId,item.category,itemId);
- return {success:true,equipped:db.prepare('SELECT category,item_id FROM user_equipped WHERE user_id=?').all(userId)};
+ if(item.category==='gold_weapon')db.prepare('UPDATE users SET equipped_weapon=? WHERE id=?').run(itemId,userId);
+ if(item.category==='avatar')db.prepare('UPDATE users SET profile_avatar=? WHERE id=?').run(itemId,userId);
+ if(item.category==='banner')db.prepare('UPDATE users SET profile_banner=? WHERE id=?').run(itemId,userId);
+ return {success:true,equipped:db.prepare('SELECT category,item_id FROM user_equipped WHERE user_id=?').all(userId),user:getUserById(userId)};
 })();}
 function openGoldCrate(userId,crateId){return db.transaction(()=>{
  const crate=GOLD_CRATES[crateId];if(!crate)return {error:'Контейнер не найден'};
@@ -227,6 +251,22 @@ const PASS_TIERS=[{id:'p1',xp:100,reward:'50 💎',crystals:50},{id:'p2',xp:250,
 function claimPass(userId,tierId){const tier=PASS_TIERS.find(t=>t.id===tierId);if(!tier)return{error:'Награда не найдена'};return db.transaction(()=>{const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};const claims=safeJson(u.pass_claims,[]);if(claims.includes(tierId))return{error:'Награда уже получена'};if((u.xp||0)<tier.xp)return{error:'Недостаточно опыта'};claims.push(tierId);let skins=safeJson(u.owned_skins,['cyan']);let crystals=u.crystals;if(tier.crystals)crystals+=tier.crystals;if(tier.skin&&!skins.includes(tier.skin))skins.push(tier.skin);db.prepare('UPDATE users SET crystals=?,owned_skins=?,pass_claims=? WHERE id=?').run(crystals,JSON.stringify(skins),JSON.stringify(claims),userId);return{user:getUserById(userId),message:'Награда получена: '+tier.reward};})();}
 function unlockEasterEgg(userId){const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};if(u.easteregg_found)return{success:true,user:getUserById(userId),already:true};let skins=safeJson(u.owned_skins,['cyan']);if(!skins.includes('glitch'))skins.push('glitch');let weapons=safeJson(u.owned_weapons,['pistol']);if(!weapons.includes('ghostprotocol'))weapons.push('ghostprotocol');db.prepare('UPDATE users SET easteregg_found=1,owned_skins=?,owned_weapons=? WHERE id=?').run(JSON.stringify(skins),JSON.stringify(weapons),userId);return{success:true,user:getUserById(userId)};}
 function leaderboard(){return db.prepare('SELECT username,level,total_score,total_kills FROM users ORDER BY total_score DESC,total_kills DESC LIMIT 20').all();}
+
+function saveProfile(userId,profile){
+ const avatar=String(profile.avatar||'avatar_default'),banner=String(profile.banner||'banner_default'),description=String(profile.description||'').trim().slice(0,160);
+ const validAsset=v=>/^(avatar|banner)_[a-z0-9_-]{1,40}$/.test(v)||/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
+ if(!validAsset(avatar)||!validAsset(banner))return {error:'Недопустимый формат аватара или баннера'};
+ if(avatar.startsWith('data:')&&avatar.length>280000)return {error:'Аватар слишком большой (макс. 200 КБ)'};
+ if(banner.startsWith('data:')&&banner.length>700000)return {error:'Баннер слишком большой (макс. 500 КБ)'};
+ db.prepare('UPDATE users SET profile_avatar=?,profile_banner=?,profile_description=? WHERE id=?').run(avatar,banner,description,userId);
+ return {success:true,user:getUserById(userId)};
+}
+function setVerifiedByCreator(actorId,targetName,enabled=true){
+ const actor=db.prepare('SELECT role FROM users WHERE id=?').get(actorId);if(!actor||actor.role!=='creator')return {error:'Только креатор может выдавать верификацию'};
+ const target=db.prepare('SELECT id,role FROM users WHERE username=?').get(String(targetName||'').trim().slice(0,16));if(!target)return {error:'Игрок не найден'};if(!['admin','blogger','creator'].includes(target.role))return {error:'Верификацию можно выдать только администратору, блогеру или креатору'};
+ db.prepare('UPDATE users SET verified=?,verified_by=? WHERE id=?').run(enabled?1:0,actorId,target.id);return {success:true,username:String(targetName),verified:!!enabled};
+}
+
 
 // ===== NEON ULTRA ESPORTS 2v2: безопасные таблицы, старые данные не трогаем =====
 db.exec(`
@@ -282,4 +322,4 @@ CREATE TABLE IF NOT EXISTS duel_matches (
 
 function ensureEsportsUser(userId){db.prepare('INSERT OR IGNORE INTO esports_stats(user_id) VALUES(?)').run(userId);}
 
-module.exports={ensureEsportsUser,db,getAchievements,registerUser,loginUser,getUserById,setUserRole,createPromo,usePromo,deletePromo,createGoldPromo,listGoldPromos,getGoldPromo,deleteGoldPromo,useGoldPromo,awardBossGold,purchaseWeapon,equipWeapon,buySkin,equipSkin,recordRun,claimPass,unlockEasterEgg,leaderboard,PASS_TIERS,SKINS,getGoldShop,buyGoldShopItem,equipGoldShopItem,openGoldCrate,adminAddShopItem,adminRemoveShopItem,adminSetShopPrice};
+module.exports={ensureEsportsUser,db,getAchievements,registerUser,loginUser,getUserById,setUserRole,createPromo,usePromo,deletePromo,createGoldPromo,listGoldPromos,getGoldPromo,deleteGoldPromo,useGoldPromo,awardBossGold,purchaseWeapon,equipWeapon,buySkin,equipSkin,recordRun,claimPass,unlockEasterEgg,leaderboard,PASS_TIERS,SKINS,getGoldShop,buyGoldShopItem,equipGoldShopItem,openGoldCrate,adminAddShopItem,adminRemoveShopItem,adminSetShopPrice,saveProfile,setVerifiedByCreator};

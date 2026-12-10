@@ -14,7 +14,7 @@ app.set('trust proxy', TRUST_PROXY_HOPS);
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
-const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, getAchievements, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
+const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, saveProfile, setVerifiedByCreator, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, getAchievements, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
 
 // Secret must be configured in Render Environment. Never keep production secrets in source code.
 const JWT_SECRET = String(process.env.JWT_SECRET || '');
@@ -41,7 +41,7 @@ const WEAPON_PRICES = {
   // Секретное оружие: нельзя купить, но можно экипировать после пасхалки.
   ghostprotocol: 0
 };
-app.use(express.json({ limit: '64kb' }));
+app.use(express.json({ limit: '1mb' }));
 
 // CORS
 app.use((req, res, next) => {
@@ -329,7 +329,7 @@ app.post('/api/admin/role', (req, res) => {
     const { db } = require('./db');
     const user = db.prepare('SELECT * FROM users WHERE username = ?').get(target);
     if (!user) return res.status(404).json({ error: 'Игрок не найден' });
-    const validRoles = ['player', 'helper', 'moderator', 'admin'];
+    const validRoles = ['player', 'helper', 'moderator', 'admin', 'blogger'];
     if (admin.role === 'creator') validRoles.push('creator');
     if (!validRoles.includes(role)) return res.status(400).json({ error: 'Неверная роль' });
     db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, user.id);
@@ -415,6 +415,12 @@ app.post('/api/admin/shop/add',(req,res)=>{const admin=readAuthUser(req,res);if(
 app.post('/api/admin/shop/remove',(req,res)=>{const admin=readAuthUser(req,res);if(!admin)return;if(!['creator','admin'].includes(admin.role))return res.status(403).json({error:'Нет прав'});const result=adminRemoveShopItem(req.body?.id);if(result.error)return res.status(404).json(result);res.json(result);});
 app.post('/api/admin/shop/price',(req,res)=>{const admin=readAuthUser(req,res);if(!admin)return;if(!['creator','admin'].includes(admin.role))return res.status(403).json({error:'Нет прав'});const result=adminSetShopPrice(req.body?.id,Number(req.body?.price));if(result.error)return res.status(400).json(result);res.json(result);});
 app.post('/api/admin/shop/list',(req,res)=>{const admin=readAuthUser(req,res);if(!admin)return;if(!['creator','admin'].includes(admin.role))return res.status(403).json({error:'Нет прав'});res.json({items:db.prepare('SELECT id,name,category,price,rarity,active FROM shop_items ORDER BY active DESC,price').all()});});
+
+// ===== NEON ULTRA 6.0 PROFILE =====
+app.get('/api/profile',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const equipped=db.prepare('SELECT e.category,e.item_id,i.name FROM user_equipped e LEFT JOIN shop_items i ON i.id=e.item_id WHERE e.user_id=?').all(user.id);res.json({user,equipped});});
+app.post('/api/profile',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=saveProfile(user.id,req.body||{});if(result.error)return res.status(400).json(result);res.json(result);});
+app.post('/api/creator/verifycation',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;if(user.role!=='creator')return res.status(403).json({error:'Команда доступна только креатору'});const result=setVerifiedByCreator(user.id,req.body?.username,req.body?.enabled!==false);if(result.error)return res.status(400).json(result);res.json(result);});
+
 
 // ===== МАГАЗИН ОРУЖИЯ =====
 // Поддерживает токен как в Authorization: Bearer ... так и в req.body.token.
@@ -724,7 +730,7 @@ app.post('/api/easteregg', (req, res) => {
 
 // ===== SOCKET.IO =====
 const ROLES = { player: 0, helper: 1, moderator: 2, admin: 3, creator: 4 };
-const ROLE_COLORS = { player: '#00ffff', helper: '#00ff88', moderator: '#ffaa00', admin: '#ff0055', creator: '#ff00ff' };
+const ROLE_COLORS = { player: '#00ffff', helper: '#00ff88', moderator: '#ffaa00', admin: '#ff0055', blogger: '#ff9ee8', creator: '#ff00ff' };
 const rooms = {};
 const liveMatches = {};
 
@@ -847,8 +853,8 @@ io.on('connection', (socket) => {
     }
     if(!data || !roomId) return;
     const live=liveMatches[roomId];
-    if(live){const member=live.players.find(p=>p.id===socket.id);if(!member)return;const state={...data,id:socket.id,name:member.name,team:member.team};live.positions[socket.id]=state;socket.to(roomId).emit('opponent_update',state);return;}
-    const room=rooms[roomId];if(!room)return;const member=room.players.find(p=>p.id===socket.id);if(!member)return;socket.to(roomId).emit('opponent_update',{...data,id:socket.id,name:socket.user.username,team:member.team});
+    if(live){const member=live.players.find(p=>p.id===socket.id);if(!member)return;const state={...data,id:socket.id,name:member.name,team:member.team,title:db.prepare("SELECT i.name FROM user_equipped e JOIN shop_items i ON i.id=e.item_id WHERE e.user_id=? AND e.category='title'").get(socket.user.id)?.name||'',verified:!!socket.user.verified,profile_avatar:socket.user.profile_avatar||'avatar_default',profile_banner:socket.user.profile_banner||'banner_default'};live.positions[socket.id]=state;socket.to(roomId).emit('opponent_update',state);return;}
+    const room=rooms[roomId];if(!room)return;const member=room.players.find(p=>p.id===socket.id);if(!member)return;socket.to(roomId).emit('opponent_update',{...data,id:socket.id,name:socket.user.username,team:member.team,title:db.prepare("SELECT i.name FROM user_equipped e JOIN shop_items i ON i.id=e.item_id WHERE e.user_id=? AND e.category='title'").get(socket.user.id)?.name||'',verified:!!socket.user.verified,profile_avatar:socket.user.profile_avatar||'avatar_default',profile_banner:socket.user.profile_banner||'banner_default'});
   });
   socket.on('spectate_match',({roomId})=>{
     const code=String(roomId||'').trim().toUpperCase();const live=liveMatches[code];
@@ -908,12 +914,22 @@ io.on('connection', (socket) => {
       else if (cmd === 'role') {
         if (!isAdmin) return socket.emit('error_msg', 'Нет прав (нужен Админ+)');
         if (!target) return socket.emit('error_msg', 'Игрок не найден');
-        const validRoles = ['player', 'helper', 'moderator', 'admin'];
+        const validRoles = ['player', 'helper', 'moderator', 'admin', 'blogger'];
         if (myRole === 'creator') validRoles.push('creator');
         if (!validRoles.includes(value)) return socket.emit('error_msg', 'Неверная роль');
         setUserRole(target.user.id, value);
         target.user.role = value;
         io.to(socket.roomId).emit('players_update', getPlayersList(socket.roomId));
+      }
+      else if (cmd === 'verifycation') {
+        if (myRole !== 'creator') return socket.emit('error_msg', 'Только креатор может выдавать верификацию');
+        if (!targetName) return socket.emit('error_msg', 'Используй: /verifycation username');
+        const result=setVerifiedByCreator(socket.user.id,targetName,true);
+        if(result.error)return socket.emit('error_msg',result.error);
+        const targetOnline=onlineSocketByUsername(targetName);
+        if(targetOnline){targetOnline.user.verified=true;targetOnline.emit('profile_verified',{verified:true});}
+        socket.emit('chat_message',{name:'СИСТЕМА',role:'creator',color:'#ffd700',text:'✓ Верификация выдана игроку '+targetName,time:Date.now()});
+        if(socket.roomId)io.to(socket.roomId).emit('players_update',getPlayersList(socket.roomId));
       }
       else if (cmd === 'createpromo') {
         if (myRole !== 'creator') return socket.emit('error_msg', 'Только Создатель может создавать промокоды');
@@ -950,7 +966,7 @@ io.on('connection', (socket) => {
         }
       }
       else {
-        socket.emit('error_msg', 'Неизвестная команда. Доступно: /kick, /mute, /role, /createpromo, /code, /deletecode');
+        socket.emit('error_msg', 'Неизвестная команда. Доступно: /kick, /mute, /role, /verifycation, /createpromo, /code, /deletecode');
       }
       return;
     }
@@ -994,7 +1010,7 @@ io.on('connection', (socket) => {
 function getPlayersList(roomId) {
   const room = rooms[roomId];
   if (!room) return [];
-  return room.players.map(p => ({ id: p.id, name: p.user.username, role: p.user.role, color: ROLE_COLORS[p.user.role], team: p.team || 'NEON', muted: p.mutedUntil > Date.now() }));
+  return room.players.map(p => {const publicProfile=getUserById(p.user.id)||p.user;const equipped=db.prepare('SELECT e.category,e.item_id,i.name FROM user_equipped e LEFT JOIN shop_items i ON i.id=e.item_id WHERE e.user_id=?').all(p.user.id);const pick=k=>equipped.find(x=>x.category===k)?.item_id||null;return {id:p.id,name:p.user.username,role:p.user.role,color:ROLE_COLORS[p.user.role],team:p.team||'NEON',muted:p.mutedUntil>Date.now(),title:equipped.find(x=>x.category==='title')?.name||'',frame:pick('profile_frame'),avatar:(publicProfile.profile_avatar||'avatar_default').startsWith('data:')?'custom':(publicProfile.profile_avatar||'avatar_default'),banner:(publicProfile.profile_banner||'banner_default').startsWith('data:')?'custom':(publicProfile.profile_banner||'banner_default'),description:publicProfile.profile_description||'',verified:!!publicProfile.verified};});
 }
 
 // Lightweight health endpoint for Render checks.
