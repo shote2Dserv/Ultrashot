@@ -10,7 +10,11 @@ const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
 const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, getAchievements, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
 
-const JWT_SECRET = 'neon_shooter_secret_2024';
+// Secret must be configured in Render Environment. Never keep production secrets in source code.
+const JWT_SECRET = String(process.env.JWT_SECRET || '');
+if (JWT_SECRET.length < 32) {
+  throw new Error('[CONFIG] JWT_SECRET is missing or too short (minimum 32 characters).');
+}
 
 // Цены оружия задаются только на сервере — клиент не может подменить стоимость.
 const WEAPON_PRICES = {
@@ -31,7 +35,7 @@ const WEAPON_PRICES = {
   // Секретное оружие: нельзя купить, но можно экипировать после пасхалки.
   ghostprotocol: 0
 };
-app.use(express.json());
+app.use(express.json({ limit: '64kb' }));
 
 // CORS
 app.use((req, res, next) => {
@@ -114,56 +118,104 @@ CREATE TABLE IF NOT EXISTS nuvd_events (
 );
 `);
 
-function isPublicIpForLookup(ip) {
-  if (!ip) return false;
-  let value = String(ip).replace(/^::ffff:/i, '').split('%')[0];
+function normalizePublicIpForLookup(ip) {
+  if (!ip) return null;
+  let value = String(ip).trim().replace(/^::ffff:/i, '').split('%')[0];
   const net = require('net');
-  if (!net.isIP(value)) return false;
-  // Do not send loopback, private, link-local, or unspecified IPv4/IPv6 addresses.
-  if (value === '::1' || value === '::' || /^fe[89ab][0-9a-f]:/i.test(value) ||
-      /^f[cd][0-9a-f]{2}:/i.test(value)) return false;
-  const p = value.split('.').map(Number);
-  if (p.length === 4) {
-    if (p[0] === 10 || p[0] === 127 || p[0] === 0 ||
-        (p[0] === 169 && p[1] === 254) ||
-        (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
-        (p[0] === 192 && p[1] === 168) ||
-        (p[0] === 100 && p[1] >= 64 && p[1] <= 127)) return false;
+  const version = net.isIP(value);
+  if (!version) return null;
+
+  if (version === 4) {
+    const p = value.split('.').map(Number);
+    const [a, b, c] = p;
+    // Exclude non-public, private, loopback, link-local, documentation,
+    // benchmarking, multicast and reserved IPv4 ranges.
+    const blocked =
+      a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 192 && b === 0 && c === 0) ||
+      (a === 192 && b === 0 && c === 2) ||
+      (a === 192 && b === 88 && c === 99) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      (a === 198 && b === 51 && c === 100) ||
+      (a === 203 && b === 0 && c === 113);
+    return blocked ? null : value;
   }
-  return true;
+
+  // ProxyCheck is only queried for global-unicast IPv6 addresses.
+  const compact = value.toLowerCase();
+  if (compact === '::' || compact === '::1' ||
+      compact.startsWith('fc') || compact.startsWith('fd') ||
+      /^fe[89ab]/.test(compact) || compact.startsWith('ff') ||
+      compact.startsWith('2001:db8:') || compact.startsWith('2001:10:')) {
+    return null;
+  }
+  const firstHextet = parseInt(compact.split(':')[0] || '0', 16);
+  if (!Number.isFinite(firstHextet) || firstHextet < 0x2000 || firstHextet > 0x3fff) return null;
+  return value;
 }
 
 async function nuvdCheckRegistration(req, username) {
   const apiKey = process.env.PROXYCHECK_API_KEY;
-  if (!apiKey) return { error: 'NUVD временно недоступен. Попробуй зарегистрироваться позже.' };
+  if (!apiKey) {
+    console.error('[NUVD] config: PROXYCHECK_API_KEY is missing');
+    return { error: 'NUVD временно недоступен. Попробуй зарегистрироваться позже.' };
+  }
 
-  const ip = req.ip; // Express derives this using Render's trusted proxy configuration.
-  if (!isPublicIpForLookup(ip)) return { error: 'NUVD не смог проверить подключение. Попробуй позже.' };
+  // req.ip is derived by Express from Render's configured reverse proxy.
+  // Never trust a client-supplied X-Forwarded-For value directly.
+  const lookupIp = normalizePublicIpForLookup(req.ip);
+  if (!lookupIp) {
+    console.error('[NUVD] client IP rejected by public-IP validation');
+    return { error: 'NUVD не смог проверить подключение. Попробуй позже.' };
+  }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 7000);
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const url = `https://proxycheck.io/v3/${encodeURIComponent(ip)}?key=${encodeURIComponent(apiKey)}`;
-    const response = await fetch(url, { signal: controller.signal, headers: { 'Accept': 'application/json' } });
+    console.info('[NUVD] lookup started');
+    const url = new URL(`https://proxycheck.io/v3/${encodeURIComponent(lookupIp)}`);
+    url.searchParams.set('key', apiKey);
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { 'Accept': 'application/json' }
+    });
     if (!response.ok) throw new Error('ProxyCheck HTTP ' + response.status);
+
     const data = await response.json();
-    if (!['ok', 'warning'].includes(data.status)) throw new Error('ProxyCheck status unavailable');
-    const item = data[ip] || data[ip.replace(/^::ffff:/i, '')];
-    if (!item) throw new Error('ProxyCheck returned no IP result');
-    const anonymous = item.detections?.anonymous === true ||
-      item.detections?.vpn === true || item.detections?.proxy === true ||
-      item.proxy === 'yes';
+    if (!data || !['ok', 'warning'].includes(data.status)) {
+      throw new Error('ProxyCheck returned an unavailable status');
+    }
+    const item = data[lookupIp];
+    if (!item || typeof item !== 'object') {
+      throw new Error('ProxyCheck returned no IP result');
+    }
+
+    const detections = item.detections || {};
+    const anonymous = detections.anonymous === true ||
+      detections.vpn === true || detections.proxy === true ||
+      String(item.proxy || '').toLowerCase() === 'yes';
+
     if (anonymous) {
-      // No raw IP or provider metadata is stored.
+      // Store only the screening outcome, never the IP or provider response.
       try {
         db.prepare("INSERT INTO nuvd_events(username,result) VALUES(?,?)")
-          .run(String(username).slice(0, 24), 'blocked_proxy_or_vpn');
-      } catch (e) { console.error('[NUVD] event log failed:', e.message); }
+          .run(String(username || '').slice(0, 24), 'blocked_proxy_or_vpn');
+      } catch (e) {
+        console.error('[NUVD] event log failed:', e.message);
+      }
+      console.info('[NUVD] screening result: anonymous connection');
       return { blocked: true };
     }
+
+    console.info('[NUVD] screening result: clear');
     return { blocked: false };
   } catch (error) {
-    console.error('[NUVD] lookup failed:', error.message);
+    // Do not log the request URL, IP address, API key, or full provider response.
+    console.error('[NUVD] lookup failed:', error.name === 'AbortError' ? 'request timed out' : error.message);
     return { error: 'NUVD не смог проверить подключение. Попробуй позже.' };
   } finally {
     clearTimeout(timeout);
@@ -187,7 +239,7 @@ app.post('/api/register', async (req, res) => {
 });
 
 app.post('/api/login', (req, res) => {
-  const { username, password } = req.body;
+  const { username, password } = req.body || {};
   const result = loginUser(username, password);
   if (result.error) return res.status(400).json(result);
   const ban = activeBan(result.id);
@@ -245,7 +297,11 @@ app.post('/api/activate_promo', (req, res) => {
 
 // Админские API
 app.post('/api/admin/crystals', (req, res) => {
-  const { token, target, amount } = req.body;
+  const { token, target, amount } = req.body || {};
+  const safeAmount = Number(amount);
+  if (!Number.isSafeInteger(safeAmount) || safeAmount < 1 || safeAmount > 100000) {
+    return res.status(400).json({ error: 'Количество должно быть целым числом от 1 до 100000' });
+  }
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     const admin = getUserById(decoded.id);
@@ -253,7 +309,7 @@ app.post('/api/admin/crystals', (req, res) => {
     const { db } = require('./db');
     const user = db.prepare('SELECT * FROM users WHERE username = ?').get(target);
     if (!user) return res.status(404).json({ error: 'Игрок не найден' });
-    db.prepare('UPDATE users SET crystals = crystals + ? WHERE id = ?').run(amount, user.id);
+    db.prepare('UPDATE users SET crystals = crystals + ? WHERE id = ?').run(safeAmount, user.id);
     res.json({ success: true });
   } catch { res.status(401).json({ error: 'Ошибка' }); }
 });
@@ -935,5 +991,22 @@ function getPlayersList(roomId) {
   return room.players.map(p => ({ id: p.id, name: p.user.username, role: p.user.role, color: ROLE_COLORS[p.user.role], team: p.team || 'NEON', muted: p.mutedUntil > Date.now() }));
 }
 
+// Lightweight health endpoint for Render checks.
+app.get('/health', (req, res) => res.status(200).json({ ok: true }));
+
+// Return controlled errors for malformed/oversized JSON instead of leaking internals.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err && (err.type === 'entity.too.large' || err.type === 'entity.parse.failed')) {
+    return res.status(err.type === 'entity.too.large' ? 413 : 400)
+      .json({ error: err.type === 'entity.too.large' ? 'Запрос слишком большой' : 'Некорректный JSON' });
+  }
+  console.error('[HTTP] unhandled request error:', err?.message || 'unknown error');
+  return res.status(500).json({ error: 'Внутренняя ошибка сервера' });
+});
+
+if (typeof fetch !== 'function' || typeof AbortController !== 'function') {
+  throw new Error('[CONFIG] This server requires Node.js 18 or newer.');
+}
 const PORT = process.env.PORT || 10000;
 http.listen(PORT, '0.0.0.0', () => console.log('Сервер на порту', PORT));
