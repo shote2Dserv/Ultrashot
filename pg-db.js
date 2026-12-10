@@ -12,16 +12,27 @@ worker.on('error', error => console.error('[PG worker]', error));
 worker.on('exit', code => { if (code !== 0) console.error('[PG worker] exited:', code); });
 let nextId = 1;
 let transactionDepth = 0;
+let workerExited = false;
+let workerExitCode = null;
+worker.on('exit', code => { workerExited = true; workerExitCode = code; });
 
 function rpc(action, sql, params) {
+  if (workerExited) {
+    throw new Error(`PostgreSQL worker завершился (код ${workerExitCode}). Перезапусти сервер Render.`);
+  }
   const id = nextId++;
   port1.postMessage({ id, action, sql, params });
+  const startedAt = Date.now();
+  const waitCell = new Int32Array(new SharedArrayBuffer(4));
+  const timeoutMs = 45000;
+
   for (;;) {
     const packet = receiveMessageOnPort(port1);
     if (packet) {
       const data = packet.message;
-      if (data.id === 0 && data.ready) continue;
-      if (data.id === 0 && !data.ok) throw new Error(data.error || 'PostgreSQL connection failed');
+      // Служебные сообщения о готовности/ошибке первичного подключения.
+      // Ошибка конкретного запроса придёт отдельно с его собственным id.
+      if (data.id === 0) continue;
       if (data.id === id) {
         if (!data.ok) {
           const error = new Error(data.error || 'PostgreSQL query failed');
@@ -31,8 +42,14 @@ function rpc(action, sql, params) {
         return data;
       }
     }
-    // Worker is independent, so it can complete a PostgreSQL request while this thread waits.
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    if (workerExited) {
+      throw new Error(`PostgreSQL worker неожиданно завершился (код ${workerExitCode}).`);
+    }
+    if (Date.now() - startedAt > timeoutMs) {
+      throw new Error(`Тайм-аут PostgreSQL: действие «${action}» не ответило за ${timeoutMs / 1000} секунд.`);
+    }
+    // Worker работает отдельно и может завершить запрос, пока основной поток ждёт.
+    Atomics.wait(waitCell, 0, 0, 10);
   }
 }
 
