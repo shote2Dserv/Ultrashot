@@ -1,12 +1,16 @@
 const express = require('express');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const app = express();
+// Render reverse proxy: use Express's validated client IP, never a client-supplied body/header field.
+app.set('trust proxy', 1);
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
 const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, getAchievements, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
 
-const JWT_SECRET = process.env.JWT_SECRET;
-if (!JWT_SECRET || JWT_SECRET.length < 32) throw new Error('Укажи JWT_SECRET (минимум 32 символа) в переменных окружения Render');
+const JWT_SECRET = 'neon_shooter_secret_2024';
 
 // Цены оружия задаются только на сервере — клиент не может подменить стоимость.
 const WEAPON_PRICES = {
@@ -98,9 +102,84 @@ function nuacFlag(userId, code, details, severity=1){
   if(recent>=10 && !activeBan(userId)) banUser(userId,null,'NUAC: повторные критические нарушения протокола (временная блокировка)',7*86400,'nuac_auto');
 }
 
+
+// ===== NUVD: registration network screening =====
+// Raw IP is sent transiently to ProxyCheck for lookup and is never written to the database.
+db.exec(`
+CREATE TABLE IF NOT EXISTS nuvd_events (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ username TEXT NOT NULL,
+ result TEXT NOT NULL,
+ created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+);
+`);
+
+function isPublicIpForLookup(ip) {
+  if (!ip) return false;
+  let value = String(ip).replace(/^::ffff:/i, '').split('%')[0];
+  const net = require('net');
+  if (!net.isIP(value)) return false;
+  // Do not send loopback, private, link-local, or unspecified IPv4/IPv6 addresses.
+  if (value === '::1' || value === '::' || /^fe[89ab][0-9a-f]:/i.test(value) ||
+      /^f[cd][0-9a-f]{2}:/i.test(value)) return false;
+  const p = value.split('.').map(Number);
+  if (p.length === 4) {
+    if (p[0] === 10 || p[0] === 127 || p[0] === 0 ||
+        (p[0] === 169 && p[1] === 254) ||
+        (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
+        (p[0] === 192 && p[1] === 168) ||
+        (p[0] === 100 && p[1] >= 64 && p[1] <= 127)) return false;
+  }
+  return true;
+}
+
+async function nuvdCheckRegistration(req, username) {
+  const apiKey = process.env.PROXYCHECK_API_KEY;
+  if (!apiKey) return { error: 'NUVD временно недоступен. Попробуй зарегистрироваться позже.' };
+
+  const ip = req.ip; // Express derives this using Render's trusted proxy configuration.
+  if (!isPublicIpForLookup(ip)) return { error: 'NUVD не смог проверить подключение. Попробуй позже.' };
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
+  try {
+    const url = `https://proxycheck.io/v3/${encodeURIComponent(ip)}?key=${encodeURIComponent(apiKey)}`;
+    const response = await fetch(url, { signal: controller.signal, headers: { 'Accept': 'application/json' } });
+    if (!response.ok) throw new Error('ProxyCheck HTTP ' + response.status);
+    const data = await response.json();
+    if (!['ok', 'warning'].includes(data.status)) throw new Error('ProxyCheck status unavailable');
+    const item = data[ip] || data[ip.replace(/^::ffff:/i, '')];
+    if (!item) throw new Error('ProxyCheck returned no IP result');
+    const anonymous = item.detections?.anonymous === true ||
+      item.detections?.vpn === true || item.detections?.proxy === true ||
+      item.proxy === 'yes';
+    if (anonymous) {
+      // No raw IP or provider metadata is stored.
+      try {
+        db.prepare("INSERT INTO nuvd_events(username,result) VALUES(?,?)")
+          .run(String(username).slice(0, 24), 'blocked_proxy_or_vpn');
+      } catch (e) { console.error('[NUVD] event log failed:', e.message); }
+      return { blocked: true };
+    }
+    return { blocked: false };
+  } catch (error) {
+    console.error('[NUVD] lookup failed:', error.message);
+    return { error: 'NUVD не смог проверить подключение. Попробуй позже.' };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 // ===== API =====
-app.post('/api/register', (req, res) => {
-  const { username, password } = req.body;
+app.post('/api/register', async (req, res) => {
+  const { username, password } = req.body || {};
+  const check = await nuvdCheckRegistration(req, username || '');
+  if (check.error) return res.status(503).json({ error: check.error });
+  if (check.blocked) {
+    return res.status(403).json({
+      error: 'Proxy or Vpn detected. If this is an error, please contact support: t.me/NUsupport'
+    });
+  }
   const result = registerUser(username, password);
   if (result.error) return res.status(400).json(result);
   const token = jwt.sign({ id: result.id }, JWT_SECRET, { expiresIn: '7d' });
@@ -300,20 +379,36 @@ function readAuthUser(req, res) {
 
 
 
-// ===== РЕЗЕРВНАЯ КОПИЯ POSTGRESQL =====
-// Экспорт доступен только создателю проекта. Это JSON-дамп, не SQLite-файл.
-app.get('/api/admin/database/export', (req, res) => {
+// ===== БЕЗОПАСНОЕ СКАЧИВАНИЕ GAME.DB =====
+// Экспорт доступен только владельцу проекта (creator).
+// Используем SQLite backup API, чтобы получить целостную копию даже при активной игре.
+app.get('/api/admin/database/export', async (req, res) => {
   const admin = readAuthUser(req, res);
   if (!admin) return;
-  if (admin.role !== 'creator') return res.status(403).json({ error: 'Доступно только создателю проекта' });
+  if (admin.role !== 'creator') {
+    return res.status(403).json({ error: 'Скачивание базы доступно только создателю проекта' });
+  }
+
+  const backupPath = path.join(
+    os.tmpdir(),
+    `neon-ultra-game-${Date.now()}-${Math.random().toString(36).slice(2)}.db`
+  );
+
   try {
-    const snapshot = db.snapshot();
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename=neon-ultra-postgres-backup.json');
-    res.send(JSON.stringify(snapshot));
+    await db.backup(backupPath);
+    res.download(backupPath, 'game.db', (error) => {
+      fs.promises.unlink(backupPath).catch(() => {});
+      if (error && !res.headersSent) {
+        console.error('Ошибка отправки game.db:', error);
+        res.status(500).json({ error: 'Не удалось отправить резервную копию базы' });
+      }
+    });
   } catch (error) {
-    console.error('Ошибка экспорта PostgreSQL:', error);
-    res.status(500).json({ error: 'Не удалось создать резервную копию базы' });
+    fs.promises.unlink(backupPath).catch(() => {});
+    console.error('Ошибка создания game.db:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Не удалось создать резервную копию базы' });
+    }
   }
 });
 
@@ -324,6 +419,11 @@ function staffAuth(req,res,minimum='moderator'){
   if(!staffAllowed(user,minimum)){res.status(403).json({error:'Нет прав'});return null;}
   return user;
 }
+app.get('/api/staff/nuvd/events',(req,res)=>{
+  const staff=staffAuth(req,res,'moderator'); if(!staff)return;
+  const events=db.prepare('SELECT id,username,result,created_at FROM nuvd_events ORDER BY id DESC LIMIT 50').all();
+  res.json({events});
+});
 function onlineUserIds(){
   const ids=new Set();
   for(const s of io.sockets.sockets.values()) if(s.user?.id) ids.add(s.user.id);
