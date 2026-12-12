@@ -14,7 +14,7 @@ app.set('trust proxy', TRUST_PROXY_HOPS);
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
-const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, saveProfile, setVerifiedByCreator, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, getAchievements, claimPass, getPassCaseCount, openPassCase, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
+const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, sellInventoryDuplicate, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, saveProfile, setVerifiedByCreator, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, getAchievements, claimPass, getPassCaseCount, openPassCase, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
 
 // Secret must be configured in Render Environment. Never keep production secrets in source code.
 const JWT_SECRET = String(process.env.JWT_SECRET || '');
@@ -410,6 +410,7 @@ app.post('/api/gold/boss-reward',(req,res)=>{
 app.get('/api/gold-shop',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;res.json(getGoldShop(user.id));});
 app.post('/api/gold-shop/buy',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=buyGoldShopItem(user.id,String(req.body?.itemId||''));if(result.error)return res.status(400).json(result);res.json(result);});
 app.post('/api/gold-shop/equip',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=equipGoldShopItem(user.id,String(req.body?.itemId||''));if(result.error)return res.status(400).json(result);res.json(result);});
+app.post('/api/gold-shop/sell-duplicate',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=sellInventoryDuplicate(user.id,String(req.body?.itemId||''));if(result.error)return res.status(400).json(result);res.json(result);});
 app.post('/api/gold-shop/open-crate',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=openGoldCrate(user.id,String(req.body?.crateId||''));if(result.error)return res.status(400).json(result);res.json(result);});
 app.post('/api/admin/shop/add',(req,res)=>{const admin=readAuthUser(req,res);if(!admin)return;if(!['creator','admin'].includes(admin.role))return res.status(403).json({error:'Нет прав'});const result=adminAddShopItem(req.body||{});if(result.error)return res.status(400).json(result);res.json(result);});
 app.post('/api/admin/shop/remove',(req,res)=>{const admin=readAuthUser(req,res);if(!admin)return;if(!['creator','admin'].includes(admin.role))return res.status(403).json({error:'Нет прав'});const result=adminRemoveShopItem(req.body?.id);if(result.error)return res.status(404).json(result);res.json(result);});
