@@ -103,13 +103,30 @@ function banUser(userId, actorId, reason, durationSeconds, kind='manual'){
     .run(actorId||null,userId,'ban',JSON.stringify({reason,kind,expires_at:expires}));
   return db.prepare("SELECT * FROM nuac_bans WHERE id=?").get(info.lastInsertRowid);
 }
+function isCreatorAccount(userId){
+  // Read the role from the database, never from client-provided socket data.
+  return !!db.prepare("SELECT 1 FROM users WHERE id=? AND role='creator'").get(userId);
+}
 function nuacFlag(userId, code, details, severity=1){
+  const level=Math.max(1,Math.min(5,Number(severity)||1));
   db.prepare("INSERT INTO nuac_flags(user_id,code,details,severity) VALUES(?,?,?,?)")
-    .run(userId,String(code).slice(0,60),String(details||'').slice(0,300),Math.max(1,Math.min(5,Number(severity)||1)));
+    .run(userId,String(code).slice(0,60),String(details||'').slice(0,300),level);
+  // Creator events remain visible in NUAC logs, but automatic sanctions cannot lock the project owner out.
+  if(isCreatorAccount(userId)) return {recorded:true,autoBanSkipped:true};
   const recent=db.prepare("SELECT COUNT(*) AS n FROM nuac_flags WHERE user_id=? AND created_at>? AND severity>=4")
     .get(userId,Math.floor(Date.now()/1000)-3600).n;
-  // Auto-ban only for repeated severe server-observed protocol abuse; ordinary statistical flags never auto-ban.
+  // Auto-ban requires repeated high-severity server-side protocol violations.
   if(recent>=10 && !activeBan(userId)) banUser(userId,null,'NUAC: повторные критические нарушения протокола (временная блокировка)',7*86400,'nuac_auto');
+  return {recorded:true,autoBanSkipped:false};
+}
+// Recover only creator accounts blocked by NUAC automation; manual staff bans remain untouched.
+for(const creator of db.prepare("SELECT id FROM users WHERE role='creator'").all()){
+  const cleared=db.prepare("UPDATE nuac_bans SET active=0 WHERE user_id=? AND active=1 AND kind='nuac_auto'").run(creator.id);
+  if(cleared.changes){
+    db.prepare("INSERT INTO nuac_audit(actor_id,target_id,action,details) VALUES(NULL,?,'creator_auto_unban',?)")
+      .run(creator.id,JSON.stringify({reason:'Recovered creator account from automatic NUAC false-positive ban'}));
+    console.log('[NUAC] Cleared automatic false-positive ban for creator account id='+creator.id);
+  }
 }
 
 
@@ -866,16 +883,36 @@ io.on('connection', (socket) => {
   socket.on('spectate_leave',({roomId})=>{const code=String(roomId||socket.spectatingRoom||'').trim().toUpperCase();if(code)socket.leave(code);socket.spectatingRoom=null;});
   
   let nuacShotTimes=[];
-  socket.on('shoot', ({ roomId, bullet }={}) => {
+  let nuacLastShotFlagAt=0;
+  socket.on('shoot', (payload={}) => {
     if(playerCheckLocked(socket.user.id))return;
-    const now=Date.now(); nuacShotTimes=nuacShotTimes.filter(t=>now-t<1000); nuacShotTimes.push(now);
-    if(!bullet || typeof bullet!=='object' || !roomId || nuacShotTimes.length>35){
-      nuacFlag(socket.user.id,'shoot_rate_or_payload','Подозрительная частота/формат события стрельбы',4);
-      if(nuacShotTimes.length>35) return;
+    const roomId=payload?.roomId;
+    const bullet=payload?.bullet;
+    const now=Date.now();
+    nuacShotTimes=nuacShotTimes.filter(t=>now-t<1000);
+    nuacShotTimes.push(now);
+
+    // Malformed or stale client events are rejected, but are not treated as critical cheats by themselves.
+    if(!bullet || typeof bullet!=='object' || Array.isArray(bullet) || typeof roomId!=='string' || roomId.length>80){
+      if(now-nuacLastShotFlagAt>10000){nuacFlag(socket.user.id,'shoot_invalid_payload','Некорректный формат события стрельбы',2);nuacLastShotFlagAt=now;}
+      return;
     }
+
+    if(nuacShotTimes.length>35){
+      if(now-nuacLastShotFlagAt>10000){
+        const severity=nuacShotTimes.length>60?4:2;
+        nuacFlag(socket.user.id,'shoot_rate_limit','Превышен серверный лимит событий стрельбы за секунду: '+nuacShotTimes.length,severity);
+        nuacLastShotFlagAt=now;
+      }
+      return;
+    }
+
     const room=rooms[roomId], live=liveMatches[roomId];
     const inRoom=!!room?.players?.some(p=>p.id===socket.id) || !!live?.players?.some(p=>p.id===socket.id);
-    if(!inRoom){nuacFlag(socket.user.id,'shoot_outside_match','Событие стрельбы вне матча',4);return;}
+    if(!inRoom){
+      if(now-nuacLastShotFlagAt>10000){nuacFlag(socket.user.id,'shoot_outside_match','Отклонено событие стрельбы вне активного матча',2);nuacLastShotFlagAt=now;}
+      return;
+    }
     socket.to(roomId).emit('opponent_shoot', bullet);
   });
 
