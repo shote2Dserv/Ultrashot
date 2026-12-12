@@ -98,6 +98,10 @@ CREATE INDEX IF NOT EXISTS idx_nuac_cases_user_status ON nuac_cases(user_id,stat
 const STAFF_RANK = { player:0, helper:1, moderator:2, admin:3, creator:4 };
 function staffLevel(user){ return STAFF_RANK[user?.role] ?? 0; }
 function staffAllowed(user, minimum='moderator'){ return staffLevel(user)>=STAFF_RANK[minimum]; }
+function staffCanActOn(staff, target){
+  // Staff may moderate only lower-ranked accounts; nobody can moderate themselves.
+  return !!staff && !!target && staff.id!==target.id && staffLevel(target)<staffLevel(staff);
+}
 function activeBan(userId){
   return db.prepare("SELECT * FROM nuac_bans WHERE user_id=? AND active=1 AND (expires_at IS NULL OR expires_at>?) ORDER BY id DESC LIMIT 1")
     .get(userId, Math.floor(Date.now()/1000));
@@ -116,6 +120,15 @@ function nuacFlag(userId, code, details, severity=1){
   // NUAC 2.0: flags are evidence for staff review only. A flag count can NEVER issue a ban.
   db.prepare("INSERT INTO nuac_flags(user_id,code,details,severity) VALUES(?,?,?,?)")
     .run(userId,String(code).slice(0,60),String(details||'').slice(0,300),Math.max(1,Math.min(5,Number(severity)||1)));
+}
+function nuacFlagThrottled(socket, code, details, severity=1, cooldownMs=60000){
+  const now=Date.now();
+  if(!socket.nuacFlagCooldowns)socket.nuacFlagCooldowns=new Map();
+  const last=socket.nuacFlagCooldowns.get(code)||0;
+  if(now-last<cooldownMs)return false;
+  socket.nuacFlagCooldowns.set(code,now);
+  nuacFlag(socket.user.id,code,details,severity);
+  return true;
 }
 
 
@@ -518,9 +531,9 @@ app.get('/api/staff/players',(req,res)=>{
 });
 app.post('/api/staff/check',(req,res)=>{
   const staff=staffAuth(req,res,'moderator'); if(!staff)return;
-  const target=db.prepare('SELECT id,username FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
+  const target=db.prepare('SELECT id,username,role FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
   if(!target)return res.status(404).json({error:'Игрок не найден'});
-  if(target.id===staff.id)return res.status(400).json({error:'Нельзя вызвать на проверку самого себя'});
+  if(!staffCanActOn(staff,target))return res.status(403).json({error:'Нельзя вызвать на проверку себя или сотрудника равного/более высокого ранга'});
   const existing=db.prepare("SELECT id FROM nuac_checks WHERE user_id=? AND status IN ('pending','active')").get(target.id);
   if(existing)return res.status(409).json({error:'У игрока уже идёт проверка',checkId:existing.id});
   const info=db.prepare("INSERT INTO nuac_checks(user_id,issued_by,reason,status) VALUES(?,?,?,'pending')")
@@ -548,19 +561,21 @@ const NUAC_STAGES = [
 ];
 app.post('/api/staff/nuac/advance',(req,res)=>{
   const staff=staffAuth(req,res,'moderator'); if(!staff)return;
-  const target=db.prepare('SELECT id,username FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
+  const target=db.prepare('SELECT id,username,role FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
   if(!target)return res.status(404).json({error:'Игрок не найден'});
+  if(!staffCanActOn(staff,target))return res.status(403).json({error:'Нельзя запускать NUAC-проверку для сотрудника равного/более высокого ранга'});
   let c=db.prepare("SELECT * FROM nuac_cases WHERE user_id=? AND status='active' ORDER BY id DESC LIMIT 1").get(target.id);
   if(!c){const r=db.prepare("INSERT INTO nuac_cases(user_id,opened_by,stage,status) VALUES(?,?,1,'active')").run(target.id,staff.id);c=db.prepare('SELECT * FROM nuac_cases WHERE id=?').get(r.lastInsertRowid);}
   if(c.stage>=6)return res.status(409).json({error:'Проверка уже дошла до этапа решения'});
+  let evidenceWarning=null, independentSources=null;
   if(c.stage===3){
-    const sources=db.prepare("SELECT COUNT(DISTINCT code) AS n FROM nuac_flags WHERE user_id=? AND created_at>? AND severity>=2").get(target.id,Math.floor(Date.now()/1000)-86400).n;
-    if(sources<2)return res.status(409).json({error:'Недостаточно независимых источников. Оставьте игрока под наблюдением: повтор одного события не считается новым доказательством.',stage:c.stage,stageName:NUAC_STAGES[c.stage-1],independentSources:sources});
+    independentSources=db.prepare("SELECT COUNT(DISTINCT code) AS n FROM nuac_flags WHERE user_id=? AND created_at>? AND severity>=2").get(target.id,Math.floor(Date.now()/1000)-86400).n;
+    if(independentSources<2)evidenceWarning='Недостаточно независимых источников: этап продолжен только для ручной проверки, это не подтверждает нарушение.';
   }
   const next=c.stage+1;
   db.prepare("UPDATE nuac_cases SET stage=?,updated_at=strftime('%s','now') WHERE id=?").run(next,c.id);
-  db.prepare("INSERT INTO nuac_audit(actor_id,target_id,action,details) VALUES(?,?,?,?)").run(staff.id,target.id,'nuac_stage',JSON.stringify({caseId:c.id,stage:next,name:NUAC_STAGES[next-1]}));
-  res.json({success:true,caseId:c.id,stage:next,stageName:NUAC_STAGES[next-1]});
+  db.prepare("INSERT INTO nuac_audit(actor_id,target_id,action,details) VALUES(?,?,?,?)").run(staff.id,target.id,'nuac_stage',JSON.stringify({caseId:c.id,stage:next,name:NUAC_STAGES[next-1],independentSources,evidenceWarning}));
+  res.json({success:true,caseId:c.id,stage:next,stageName:NUAC_STAGES[next-1],independentSources,evidenceWarning});
 });
 app.get('/api/staff/nuac/case',(req,res)=>{
   const staff=staffAuth(req,res,'moderator'); if(!staff)return;
@@ -584,8 +599,9 @@ app.post('/api/staff/nuac/close',(req,res)=>{
 
 app.post('/api/staff/ban',(req,res)=>{
   const staff=staffAuth(req,res,'moderator'); if(!staff)return;
-  const target=db.prepare('SELECT id,username FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
+  const target=db.prepare('SELECT id,username,role FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
   if(!target)return res.status(404).json({error:'Игрок не найден'});
+  if(!staffCanActOn(staff,target))return res.status(403).json({error:'Нельзя блокировать себя или сотрудника равного/более высокого ранга'});
   const days=Number(req.body?.days);
   if(!Number.isInteger(days)||days<1||days>3650)return res.status(400).json({error:'Срок бана укажи в днях (1–3650)'});
   if(staff.role==='moderator' && days>30)return res.status(403).json({error:'Модератор может выдать бан максимум на 30 дней'});
@@ -596,8 +612,9 @@ app.post('/api/staff/ban',(req,res)=>{
 });
 app.post('/api/staff/ban/cheats',(req,res)=>{
   const staff=staffAuth(req,res,'admin'); if(!staff)return;
-  const target=db.prepare('SELECT id FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
+  const target=db.prepare('SELECT id,role FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
   if(!target)return res.status(404).json({error:'Игрок не найден'});
+  if(!staffCanActOn(staff,target))return res.status(403).json({error:'Нельзя блокировать сотрудника равного/более высокого ранга'});
   const admitted=!!req.body?.admitted;
   const days=admitted?60:90;
   const ban=banUser(target.id,staff.id,admitted?'Признание в использовании читов':'Подтверждённое использование читов без признания',days*86400,'cheats');
@@ -606,8 +623,9 @@ app.post('/api/staff/ban/cheats',(req,res)=>{
 });
 app.post('/api/staff/unban',(req,res)=>{
   const staff=staffAuth(req,res,'admin'); if(!staff)return;
-  const target=db.prepare('SELECT id FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
+  const target=db.prepare('SELECT id,role FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
   if(!target)return res.status(404).json({error:'Игрок не найден'});
+  if(!staffCanActOn(staff,target))return res.status(403).json({error:'Нельзя снимать блокировку с сотрудника равного/более высокого ранга'});
   db.prepare('UPDATE nuac_bans SET active=0 WHERE user_id=? AND active=1').run(target.id);
   db.prepare("INSERT INTO nuac_audit(actor_id,target_id,action,details) VALUES(?,?,?,?)").run(staff.id,target.id,'unban','');
   res.json({success:true});
@@ -619,18 +637,48 @@ app.get('/api/staff/flags',(req,res)=>{
 });
 app.post('/api/staff/flags/:id/review',(req,res)=>{
   const staff=staffAuth(req,res,'moderator'); if(!staff)return;
-  db.prepare('UPDATE nuac_flags SET reviewed=1 WHERE id=?').run(Number(req.params.id));
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:'Некорректный ID события'});
+  const flag=db.prepare('SELECT id,user_id FROM nuac_flags WHERE id=?').get(id);
+  if(!flag)return res.status(404).json({error:'Событие NUAC не найдено'});
+  db.prepare('UPDATE nuac_flags SET reviewed=1 WHERE id=?').run(id);
+  db.prepare("INSERT INTO nuac_audit(actor_id,target_id,action,details) VALUES(?,?,?,?)").run(staff.id,flag.user_id,'flag_review',JSON.stringify({flagId:id}));
   res.json({success:true});
 });
 app.post('/api/staff/observe',(req,res)=>{
   const staff=staffAuth(req,res,'moderator'); if(!staff)return;
-  const target=db.prepare('SELECT id,username FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
+  const target=db.prepare('SELECT id,username,role FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
   if(!target)return res.status(404).json({error:'Игрок не найден'});
+  if(!staffCanActOn(staff,target))return res.status(403).json({error:'Нельзя наблюдать за сотрудником равного/более высокого ранга'});
   const sessions=[...io.sockets.sockets.values()].filter(s=>s.user?.id===target.id);
   if(!sessions.length)return res.status(409).json({error:'Игрок сейчас не в сети'});
-  for(const s of sessions){s.nuacObserved=true;s.emit('nuac_observe_enabled',{by:staff.username});} for(const s of io.sockets.sockets.values())if(s.user?.id===staff.id)s.nuacObserving=target.id;
+  const staffSockets=[...io.sockets.sockets.values()].filter(s=>s.user?.id===staff.id);
+  const previousTargets=new Set(staffSockets.map(s=>s.nuacObserving).filter(Boolean));
+  for(const s of staffSockets)s.nuacObserving=target.id;
+  for(const oldId of previousTargets){
+    if(oldId===target.id)continue;
+    const stillObserved=[...io.sockets.sockets.values()].some(s=>s.nuacObserving===oldId&&s.user&&staffAllowed(s.user,'moderator'));
+    if(!stillObserved)for(const player of io.sockets.sockets.values())if(player.user?.id===oldId)player.nuacObserved=false;
+  }
+  for(const s of sessions){s.nuacObserved=true;s.emit('nuac_observe_enabled',{by:staff.username});}
   db.prepare("INSERT INTO nuac_audit(actor_id,target_id,action,details) VALUES(?,?,?,?)").run(staff.id,target.id,'observe_start','');
   res.json({success:true,username:target.username});
+});
+app.post('/api/staff/observe/stop',(req,res)=>{
+  const staff=staffAuth(req,res,'moderator'); if(!staff)return;
+  const requested=String(req.body?.target||'').trim();
+  const target=requested?db.prepare('SELECT id,username FROM users WHERE username=? COLLATE NOCASE').get(requested):null;
+  if(requested&&!target)return res.status(404).json({error:'Игрок не найден'});
+  let stopped=0;
+  for(const observer of io.sockets.sockets.values()){
+    if(observer.user?.id===staff.id && observer.nuacObserving && (!target||observer.nuacObserving===target.id)){
+      const targetId=observer.nuacObserving; observer.nuacObserving=null; stopped++;
+      const stillObserved=[...io.sockets.sockets.values()].some(s=>s.nuacObserving===targetId&&s.user&&staffAllowed(s.user,'moderator'));
+      if(!stillObserved)for(const player of io.sockets.sockets.values())if(player.user?.id===targetId)player.nuacObserved=false;
+      db.prepare("INSERT INTO nuac_audit(actor_id,target_id,action,details) VALUES(?,?,?,?)").run(staff.id,targetId,'observe_stop','');
+    }
+  }
+  res.json({success:true,stopped});
 });
 
 
@@ -831,6 +879,7 @@ function playerCheckLocked(userId){
   return !!db.prepare("SELECT id FROM nuac_checks WHERE user_id=? AND status IN ('pending','active')").get(userId);
 }
 io.on('connection', (socket) => {
+  socket.nuacObserved=[...io.sockets.sockets.values()].some(s=>s.id!==socket.id && s.nuacObserving===socket.user.id && s.user && staffAllowed(s.user,'moderator'));
   if(playerCheckLocked(socket.user.id)) socket.emit('nuac_check_started',{reason:'ПРОВЕРКА НА ЧИТЫ'});
   socket.on('esports_queue_join', () => { if(playerCheckLocked(socket.user.id))return socket.emit('esports_queue_error','Активна проверка NUAC');
     if(esportsQueue.some(x=>x.userId===socket.user.id))return socket.emit('esports_queue_status',{queued:true});
@@ -914,17 +963,29 @@ io.on('connection', (socket) => {
   socket.on('spectate_leave',({roomId})=>{const code=String(roomId||socket.spectatingRoom||'').trim().toUpperCase();if(code)socket.leave(code);socket.spectatingRoom=null;});
   
   let nuacShotTimes=[];
-  socket.on('shoot', ({ roomId, bullet }={}) => {
+  socket.on('shoot', (payload={}) => {
     if(playerCheckLocked(socket.user.id))return;
-    const now=Date.now(); nuacShotTimes=nuacShotTimes.filter(t=>now-t<1000); nuacShotTimes.push(now);
-    if(!bullet || typeof bullet!=='object' || !roomId || nuacShotTimes.length>35){
-      nuacFlag(socket.user.id,'shoot_rate_or_payload','Подозрительная частота/формат события стрельбы',4);
-      if(nuacShotTimes.length>35) return;
-    }
+    const roomId=String(payload?.roomId||'').trim();
+    const bullet=payload?.bullet;
     const room=rooms[roomId], live=liveMatches[roomId];
     const inRoom=!!room?.players?.some(p=>p.id===socket.id) || !!live?.players?.some(p=>p.id===socket.id);
-    if(!inRoom){nuacFlag(socket.user.id,'shoot_outside_match','Событие стрельбы вне матча',4);return;}
-    socket.to(roomId).emit('opponent_shoot', bullet);
+    // Stale client room IDs happen after disconnects/reconnects; ignore them, do not flag the player.
+    if(!inRoom)return;
+    const validBullet=bullet && typeof bullet==='object' &&
+      ['x','y','vx','vy'].every(k=>typeof bullet[k]==='number' && Number.isFinite(bullet[k]));
+    if(!validBullet){
+      nuacFlagThrottled(socket,'shoot_invalid_payload','Некорректный формат события стрельбы',1);
+      return;
+    }
+    const now=Date.now();
+    nuacShotTimes=nuacShotTimes.filter(t=>now-t<1000);
+    nuacShotTimes.push(now);
+    if(nuacShotTimes.length>60){
+      nuacFlagThrottled(socket,'shoot_rate_limit','Превышен допустимый темп событий стрельбы',2);
+      return;
+    }
+    const cleanBullet={x:Number(bullet.x),y:Number(bullet.y),vx:Number(bullet.vx),vy:Number(bullet.vy)};
+    socket.to(roomId).emit('opponent_shoot',cleanBullet);
   });
 
 
@@ -1044,6 +1105,11 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
+    if(socket.nuacObserving){
+      const targetId=socket.nuacObserving;
+      const stillObserved=[...io.sockets.sockets.values()].some(s=>s.id!==socket.id&&s.nuacObserving===targetId&&s.user&&staffAllowed(s.user,'moderator'));
+      if(!stillObserved)for(const player of io.sockets.sockets.values())if(player.user?.id===targetId)player.nuacObserved=false;
+    }
     for(let i=esportsQueue.length-1;i>=0;i--) if(esportsQueue[i].userId===socket.user.id) esportsQueue.splice(i,1);
     for(let i=duelQueue.length-1;i>=0;i--) if(duelQueue[i].userId===socket.user.id) duelQueue.splice(i,1);
     for(const code of Object.keys(liveMatches)){const live=liveMatches[code];live.players=live.players.filter(p=>p.id!==socket.id);delete live.positions[socket.id];if(!live.players.length)delete liveMatches[code];else io.to(code).emit('spectator_players_update',live.players.map(p=>live.positions[p.id]||{id:p.id,name:p.name,team:p.team}));}
