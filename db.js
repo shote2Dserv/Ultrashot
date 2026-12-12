@@ -9,6 +9,17 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS promocodes (code TEXT PRIMARY KEY, crystals INTEGER NOT NULL, creator_id INTEGER NOT NULL, created_at INTEGER DEFAULT (strftime('%s','now')));
 CREATE TABLE IF NOT EXISTS user_promos (user_id INTEGER NOT NULL, code TEXT NOT NULL, PRIMARY KEY (user_id, code));
 `);
+
+// ===== NEW YEAR EVENT 2027: persistent event progress =====
+db.exec(`
+CREATE TABLE IF NOT EXISTS newyear_state (user_id INTEGER PRIMARY KEY, snowflakes INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS newyear_claims (user_id INTEGER NOT NULL, day INTEGER NOT NULL, claimed_at INTEGER NOT NULL DEFAULT (strftime('%s','now')), PRIMARY KEY(user_id,day), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS newyear_daily_stats (user_id INTEGER NOT NULL, event_date TEXT NOT NULL, matches INTEGER NOT NULL DEFAULT 0, kills INTEGER NOT NULL DEFAULT 0, best_wave INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id,event_date), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS newyear_task_claims (user_id INTEGER NOT NULL, event_date TEXT NOT NULL, task_id TEXT NOT NULL, PRIMARY KEY(user_id,event_date,task_id), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS newyear_cases (user_id INTEGER NOT NULL, case_id TEXT NOT NULL, qty INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id,case_id), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS newyear_items (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, item_id TEXT NOT NULL, name TEXT NOT NULL, rarity TEXT NOT NULL, obtained_at INTEGER NOT NULL DEFAULT (strftime('%s','now')), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+`);
+
 function addColumn(name, sql) { const cols = db.prepare('PRAGMA table_info(users)').all().map(c=>c.name); if (!cols.includes(name)) db.exec(sql); }
 addColumn('gold', `ALTER TABLE users ADD COLUMN gold INTEGER NOT NULL DEFAULT 0`);
 addColumn('profile_avatar', `ALTER TABLE users ADD COLUMN profile_avatar TEXT NOT NULL DEFAULT 'avatar_default'`);
@@ -246,7 +257,7 @@ function adminSetShopPrice(id,price){if(!Number.isSafeInteger(price)||price<0||p
 const SKINS={cyan:{price:0},magenta:{price:120},toxic:{price:180},gold:{price:300},crimson:{price:450},glitch:{price:0,secret:true}};
 function buySkin(userId,skinId){const price=SKINS[skinId]?.price;if(price===undefined||SKINS[skinId].secret)return{error:'Неизвестный скин'};return db.transaction(()=>{const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};const owned=safeJson(u.owned_skins,['cyan']);if(owned.includes(skinId))return{error:'Скин уже открыт'};if(u.crystals<price)return{error:'Недостаточно кристаллов'};owned.push(skinId);db.prepare('UPDATE users SET crystals=crystals-?,owned_skins=?,skin=? WHERE id=?').run(price,JSON.stringify(owned),skinId,userId);return{user:getUserById(userId)};})();}
 function equipSkin(userId,skinId){const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};if(!safeJson(u.owned_skins,['cyan']).includes(skinId))return{error:'Скин не открыт'};db.prepare('UPDATE users SET skin=? WHERE id=?').run(skinId,userId);return{user:getUserById(userId)};}
-function recordRun(userId,stats){const score=Math.max(0,Math.min(10000000,Math.floor(Number(stats.score)||0)));const kills=Math.max(0,Math.min(100000,Math.floor(Number(stats.kills)||0)));const wave=Math.max(0,Math.min(10000,Math.floor(Number(stats.wave)||0)));const crystals=Math.min(250,Math.floor(score/500)+Math.floor(kills/15)+Math.floor(wave/3));const xp=Math.min(5000,Math.floor(score/100)+kills*5+wave*25);const today=new Date().toISOString().slice(0,10);return db.transaction(()=>{const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};const reset=u.daily_date!==today;db.prepare(`UPDATE users SET crystals=crystals+?,xp=xp+?,level=CAST((xp+?)/100 AS INTEGER)+1,total_kills=total_kills+?,total_score=total_score+?,daily_date=?,daily_kills=?,daily_waves=?,daily_score=? WHERE id=?`).run(crystals,xp,xp,kills,score,today,(reset?0:u.daily_kills)+kills,Math.max(reset?0:u.daily_waves,wave),(reset?0:u.daily_score)+score,userId);let updated=db.prepare('SELECT * FROM users WHERE id=?').get(userId);const newlyUnlocked=[];for(const a of ACHIEVEMENTS){if(a.check(updated,{score,kills,wave})){const ins=db.prepare('INSERT OR IGNORE INTO user_achievements(user_id,achievement_id) VALUES(?,?)').run(userId,a.id);if(ins.changes){db.prepare('UPDATE users SET crystals=crystals+? WHERE id=?').run(a.reward,userId);newlyUnlocked.push({id:a.id,name:a.name,icon:a.icon,reward:a.reward});}}}return{earned:crystals+newlyUnlocked.reduce((n,a)=>n+a.reward,0),runCrystals:crystals,xp,newlyUnlocked,user:getUserById(userId)};})();}
+function recordRun(userId,stats){const score=Math.max(0,Math.min(10000000,Math.floor(Number(stats.score)||0)));const kills=Math.max(0,Math.min(100000,Math.floor(Number(stats.kills)||0)));const wave=Math.max(0,Math.min(10000,Math.floor(Number(stats.wave)||0)));const crystals=Math.min(250,Math.floor(score/500)+Math.floor(kills/15)+Math.floor(wave/3));const xp=Math.min(5000,Math.floor(score/100)+kills*5+wave*25);const today=new Date().toISOString().slice(0,10);return db.transaction(()=>{const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};const reset=u.daily_date!==today;db.prepare(`UPDATE users SET crystals=crystals+?,xp=xp+?,level=CAST((xp+?)/100 AS INTEGER)+1,total_kills=total_kills+?,total_score=total_score+?,daily_date=?,daily_kills=?,daily_waves=?,daily_score=? WHERE id=?`).run(crystals,xp,xp,kills,score,today,(reset?0:u.daily_kills)+kills,Math.max(reset?0:u.daily_waves,wave),(reset?0:u.daily_score)+score,userId);addNewYearRun(userId,kills,wave);let updated=db.prepare('SELECT * FROM users WHERE id=?').get(userId);const newlyUnlocked=[];for(const a of ACHIEVEMENTS){if(a.check(updated,{score,kills,wave})){const ins=db.prepare('INSERT OR IGNORE INTO user_achievements(user_id,achievement_id) VALUES(?,?)').run(userId,a.id);if(ins.changes){db.prepare('UPDATE users SET crystals=crystals+? WHERE id=?').run(a.reward,userId);newlyUnlocked.push({id:a.id,name:a.name,icon:a.icon,reward:a.reward});}}}return{earned:crystals+newlyUnlocked.reduce((n,a)=>n+a.reward,0),runCrystals:crystals,xp,newlyUnlocked,user:getUserById(userId)};})();}
 const PASS_TIERS=[{id:'p1',xp:100,reward:'50 💎',crystals:50},{id:'p2',xp:250,reward:'100 💎',crystals:100},{id:'p3',xp:450,reward:'Скин TOXIC',skin:'toxic'},{id:'p4',xp:700,reward:'150 💎',crystals:150},{id:'p5',xp:1000,reward:'Скин GLITCH',skin:'glitch'}];
 function claimPass(userId,tierId){const tier=PASS_TIERS.find(t=>t.id===tierId);if(!tier)return{error:'Награда не найдена'};return db.transaction(()=>{const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};const claims=safeJson(u.pass_claims,[]);if(claims.includes(tierId))return{error:'Награда уже получена'};if((u.xp||0)<tier.xp)return{error:'Недостаточно опыта'};claims.push(tierId);let skins=safeJson(u.owned_skins,['cyan']);let crystals=u.crystals;if(tier.crystals)crystals+=tier.crystals;if(tier.skin&&!skins.includes(tier.skin))skins.push(tier.skin);db.prepare('UPDATE users SET crystals=?,owned_skins=?,pass_claims=? WHERE id=?').run(crystals,JSON.stringify(skins),JSON.stringify(claims),userId);return{user:getUserById(userId),message:'Награда получена: '+tier.reward};})();}
 function unlockEasterEgg(userId){const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};if(u.easteregg_found)return{success:true,user:getUserById(userId),already:true};let skins=safeJson(u.owned_skins,['cyan']);if(!skins.includes('glitch'))skins.push('glitch');let weapons=safeJson(u.owned_weapons,['pistol']);if(!weapons.includes('ghostprotocol'))weapons.push('ghostprotocol');db.prepare('UPDATE users SET easteregg_found=1,owned_skins=?,owned_weapons=? WHERE id=?').run(JSON.stringify(skins),JSON.stringify(weapons),userId);return{success:true,user:getUserById(userId)};}
@@ -322,4 +333,91 @@ CREATE TABLE IF NOT EXISTS duel_matches (
 
 function ensureEsportsUser(userId){db.prepare('INSERT OR IGNORE INTO esports_stats(user_id) VALUES(?)').run(userId);}
 
-module.exports={ensureEsportsUser,db,getAchievements,registerUser,loginUser,getUserById,setUserRole,createPromo,usePromo,deletePromo,createGoldPromo,listGoldPromos,getGoldPromo,deleteGoldPromo,useGoldPromo,awardBossGold,purchaseWeapon,equipWeapon,buySkin,equipSkin,recordRun,claimPass,unlockEasterEgg,leaderboard,PASS_TIERS,SKINS,getGoldShop,buyGoldShopItem,equipGoldShopItem,openGoldCrate,adminAddShopItem,adminRemoveShopItem,adminSetShopPrice,saveProfile,setVerifiedByCreator};
+
+// New Year calendar runs 8–31 December 2026 (24 windows); event shop closes 1 Jan 2027.
+const NY_REWARDS = [
+ {type:'snow',amount:100,name:'100 снежинок'}, {type:'crystals',amount:50,name:'50 кристаллов'},
+ {type:'case',amount:1,name:'Новогодний кейс'}, {type:'snow',amount:150,name:'150 снежинок'},
+ {type:'item',id:'ny_title_frost',name:'Титул FROST',rarity:'rare'}, {type:'snow',amount:200,name:'200 снежинок'},
+ {type:'crystals',amount:75,name:'75 кристаллов'}, {type:'case',amount:1,name:'Новогодний кейс'},
+ {type:'snow',amount:250,name:'250 снежинок'}, {type:'item',id:'ny_charm_star',name:'Брелок STAR',rarity:'rare'},
+ {type:'snow',amount:150,name:'150 снежинок'}, {type:'crystals',amount:100,name:'100 кристаллов'},
+ {type:'case',amount:1,name:'Новогодний кейс'}, {type:'snow',amount:250,name:'250 снежинок'},
+ {type:'item',id:'ny_spray_snow',name:'Граффити SNOW',rarity:'epic'}, {type:'snow',amount:300,name:'300 снежинок'},
+ {type:'crystals',amount:125,name:'125 кристаллов'}, {type:'case',amount:1,name:'Новогодний кейс'},
+ {type:'snow',amount:350,name:'350 снежинок'}, {type:'item',id:'ny_badge_aurora',name:'Значок AURORA',rarity:'epic'},
+ {type:'snow',amount:400,name:'400 снежинок'}, {type:'crystals',amount:150,name:'150 кристаллов'},
+ {type:'case',amount:2,name:'2 новогодних кейса'}, {type:'item',id:'ny_skin_2027',name:'Эксклюзивный скин 2027',rarity:'legendary'}
+];
+function nyToday(){return new Date().toISOString().slice(0,10);}
+function nyDay(){const start=Date.UTC(2026,11,8),now=Date.now();if(now>=Date.UTC(2027,0,2))return 0;return Math.max(0,Math.min(24,Math.floor((now-start)/86400000)+1));}
+function getNewYearState(userId){
+ const state=db.prepare('SELECT snowflakes FROM newyear_state WHERE user_id=?').get(userId)||{snowflakes:0};
+ const claims=db.prepare('SELECT day FROM newyear_claims WHERE user_id=?').all(userId).map(x=>x.day);
+ const date=nyToday();const stats=db.prepare('SELECT matches,kills,best_wave FROM newyear_daily_stats WHERE user_id=? AND event_date=?').get(userId,date)||{matches:0,kills:0,best_wave:0};
+ const taskClaims=db.prepare('SELECT task_id FROM newyear_task_claims WHERE user_id=? AND event_date=?').all(userId,date).map(x=>x.task_id);
+ const cases=db.prepare('SELECT case_id,qty FROM newyear_cases WHERE user_id=? AND qty>0').all(userId);
+ const items=db.prepare('SELECT item_id,name,rarity,obtained_at FROM newyear_items WHERE user_id=? ORDER BY id DESC LIMIT 50').all(userId);
+ return {snowflakes:state.snowflakes,claims,currentDay:nyDay(),stats,taskClaims,cases,items,eventActive:Date.now()<Date.UTC(2027,0,2)};
+}
+function claimNewYearDay(userId,day){return db.transaction(()=>{
+ day=Number(day);const today=nyDay();if(!Number.isInteger(day)||day<1||day>24)return{error:'Неверное окошко'};
+ if(today===0||day>today)return{error:'Это окошко пока закрыто'};
+ if(db.prepare('SELECT 1 FROM newyear_claims WHERE user_id=? AND day=?').get(userId,day))return{error:'Подарок уже получен'};
+ const r=NY_REWARDS[day-1];db.prepare('INSERT INTO newyear_claims(user_id,day) VALUES(?,?)').run(userId,day);
+ db.prepare('INSERT OR IGNORE INTO newyear_state(user_id,snowflakes) VALUES(?,0)').run(userId);
+ if(r.type==='snow')db.prepare('UPDATE newyear_state SET snowflakes=snowflakes+? WHERE user_id=?').run(r.amount,userId);
+ if(r.type==='crystals')db.prepare('UPDATE users SET crystals=crystals+? WHERE id=?').run(r.amount,userId);
+ if(r.type==='case')db.prepare("INSERT INTO newyear_cases(user_id,case_id,qty) VALUES(?,'ny_case',?) ON CONFLICT(user_id,case_id) DO UPDATE SET qty=qty+excluded.qty").run(userId,r.amount);
+ if(r.type==='item')db.prepare('INSERT INTO newyear_items(user_id,item_id,name,rarity) VALUES(?,?,?,?)').run(userId,r.id,r.name,r.rarity);
+ return {success:true,reward:r,state:getNewYearState(userId)};
+})();}
+function claimNewYearTask(userId,taskId){return db.transaction(()=>{
+ if(Date.now()>=Date.UTC(2027,0,2))return{error:'Новогодний ивент завершён'};
+ const date=nyToday();const stats=db.prepare('SELECT matches,kills,best_wave FROM newyear_daily_stats WHERE user_id=? AND event_date=?').get(userId,date)||{matches:0,kills:0,best_wave:0};
+ const tasks={match:{ok:stats.matches>=1,snow:75,name:'Сыграть 1 матч'},kills:{ok:stats.kills>=10,snow:125,name:'Устранить 10 противников'},wave:{ok:stats.best_wave>=5,snow:150,name:'Дойти до 5-й волны'}};
+ const t=tasks[taskId];if(!t)return{error:'Задание не найдено'};if(!t.ok)return{error:'Задание ещё не выполнено'};
+ if(db.prepare('SELECT 1 FROM newyear_task_claims WHERE user_id=? AND event_date=? AND task_id=?').get(userId,date,taskId))return{error:'Награда за задание уже получена'};
+ db.prepare('INSERT INTO newyear_task_claims(user_id,event_date,task_id) VALUES(?,?,?)').run(userId,date,taskId);
+ db.prepare('INSERT OR IGNORE INTO newyear_state(user_id,snowflakes) VALUES(?,0)').run(userId);db.prepare('UPDATE newyear_state SET snowflakes=snowflakes+? WHERE user_id=?').run(t.snow,userId);
+ return{success:true,earned:t.snow,name:t.name,state:getNewYearState(userId)};
+})();}
+function openNewYearCase(userId){return db.transaction(()=>{
+ const row=db.prepare("SELECT qty FROM newyear_cases WHERE user_id=? AND case_id='ny_case'").get(userId);if(!row||row.qty<1)return{error:'Нет новогодних кейсов'};
+ const pool=[
+  {id:'ny_snow_100',name:'100 снежинок',rarity:'common',weight:45,type:'snow',amount:100},
+  {id:'ny_snow_250',name:'250 снежинок',rarity:'rare',weight:28,type:'snow',amount:250},
+  {id:'ny_crystal_100',name:'100 кристаллов',rarity:'rare',weight:15,type:'crystals',amount:100},
+  {id:'ny_frost_charm',name:'FROST CHARM',rarity:'epic',weight:9,type:'item'},
+  {id:'ny_legend_2027',name:'LEGEND 2027',rarity:'legendary',weight:3,type:'item'}
+ ];
+ let n=Math.random()*pool.reduce((a,x)=>a+x.weight,0),item=pool[0];for(const x of pool){n-=x.weight;if(n<0){item=x;break;}}
+ db.prepare("UPDATE newyear_cases SET qty=qty-1 WHERE user_id=? AND case_id='ny_case'").run(userId);
+ if(item.type==='snow'){db.prepare('INSERT OR IGNORE INTO newyear_state(user_id,snowflakes) VALUES(?,0)').run(userId);db.prepare('UPDATE newyear_state SET snowflakes=snowflakes+? WHERE user_id=?').run(item.amount,userId);}
+ else if(item.type==='crystals')db.prepare('UPDATE users SET crystals=crystals+? WHERE id=?').run(item.amount,userId);
+ else db.prepare('INSERT INTO newyear_items(user_id,item_id,name,rarity) VALUES(?,?,?,?)').run(userId,item.id,item.name,item.rarity);
+ return{success:true,item,state:getNewYearState(userId)};
+})();}
+function addNewYearRun(userId,kills,wave){const date=nyToday();db.prepare(`INSERT INTO newyear_daily_stats(user_id,event_date,matches,kills,best_wave) VALUES(?,?,1,?,?) ON CONFLICT(user_id,event_date) DO UPDATE SET matches=matches+1,kills=kills+excluded.kills,best_wave=MAX(best_wave,excluded.best_wave)`).run(userId,date,kills,wave);}
+
+
+const NY_SHOP_ITEMS=[
+ {id:'ny_shop_case',name:'Новогодний кейс',price:300,type:'case',amount:1,rarity:'rare'},
+ {id:'ny_shop_title',name:'Титул SNOW LEGEND',price:700,type:'item',itemId:'ny_title_snow_legend',rarity:'epic'},
+ {id:'ny_shop_skin',name:'Зимний камуфляж',price:500,type:'item',itemId:'ny_skin_winter_camo',rarity:'rare'},
+ {id:'ny_shop_2027',name:'Скин NEW YEAR 2027',price:1000,type:'item',itemId:'ny_skin_2027_shop',rarity:'legendary'}
+];
+function buyNewYearItem(userId,itemId){return db.transaction(()=>{
+ if(Date.now()>=Date.UTC(2027,0,2))return{error:'Новогодний магазин закрыт'};
+ const item=NY_SHOP_ITEMS.find(x=>x.id===itemId);if(!item)return{error:'Товар не найден'};
+ db.prepare('INSERT OR IGNORE INTO newyear_state(user_id,snowflakes) VALUES(?,0)').run(userId);
+ const state=db.prepare('SELECT snowflakes FROM newyear_state WHERE user_id=?').get(userId);
+ if(!state||state.snowflakes<item.price)return{error:'Недостаточно снежинок'};
+ if(item.type==='item'&&db.prepare('SELECT 1 FROM newyear_items WHERE user_id=? AND item_id=?').get(userId,item.itemId))return{error:'Этот предмет уже есть'};
+ db.prepare('UPDATE newyear_state SET snowflakes=snowflakes-? WHERE user_id=?').run(item.price,userId);
+ if(item.type==='case')db.prepare("INSERT INTO newyear_cases(user_id,case_id,qty) VALUES(?,'ny_case',?) ON CONFLICT(user_id,case_id) DO UPDATE SET qty=qty+excluded.qty").run(userId,item.amount);
+ else db.prepare('INSERT INTO newyear_items(user_id,item_id,name,rarity) VALUES(?,?,?,?)').run(userId,item.itemId,item.name,item.rarity);
+ return{success:true,item,state:getNewYearState(userId)};
+})();}
+
+module.exports={buyNewYearItem, getNewYearState,claimNewYearDay,claimNewYearTask,openNewYearCase,addNewYearRun,ensureEsportsUser,db,getAchievements,registerUser,loginUser,getUserById,setUserRole,createPromo,usePromo,deletePromo,createGoldPromo,listGoldPromos,getGoldPromo,deleteGoldPromo,useGoldPromo,awardBossGold,purchaseWeapon,equipWeapon,buySkin,equipSkin,recordRun,claimPass,unlockEasterEgg,leaderboard,PASS_TIERS,SKINS,getGoldShop,buyGoldShopItem,equipGoldShopItem,openGoldCrate,adminAddShopItem,adminRemoveShopItem,adminSetShopPrice,saveProfile,setVerifiedByCreator};
