@@ -277,7 +277,10 @@ app.post('/api/save_run', (req, res) => {
   try { const result = recordRun(user.id, { score: req.body.score, kills: req.body.kills, wave: req.body.wave });
     if (result.error) return res.status(400).json(result);
     res.json({ success: true, earned: result.earned, runCrystals: result.runCrystals, xp: result.xp, newlyUnlocked: result.newlyUnlocked || [], user: result.user });
-  } catch (e) { console.error('save_run', e); res.status(500).json({ error: 'Не удалось сохранить результат' }); }
+  } catch (e) {
+    console.error('[save_run] Failed for user', user.id, e && e.stack ? e.stack : e);
+    res.status(500).json({ error: 'Ошибка сохранения результата на сервере. Проверь логи Render для [save_run].' });
+  }
 });
 
 app.post('/api/buy_upg', (req, res) => {
