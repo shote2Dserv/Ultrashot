@@ -259,7 +259,28 @@ function buySkin(userId,skinId){const price=SKINS[skinId]?.price;if(price===unde
 function equipSkin(userId,skinId){const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};if(!safeJson(u.owned_skins,['cyan']).includes(skinId))return{error:'Скин не открыт'};db.prepare('UPDATE users SET skin=? WHERE id=?').run(skinId,userId);return{user:getUserById(userId)};}
 function recordRun(userId,stats){const score=Math.max(0,Math.min(10000000,Math.floor(Number(stats.score)||0)));const kills=Math.max(0,Math.min(100000,Math.floor(Number(stats.kills)||0)));const wave=Math.max(0,Math.min(10000,Math.floor(Number(stats.wave)||0)));const crystals=Math.min(250,Math.floor(score/500)+Math.floor(kills/15)+Math.floor(wave/3));const xp=Math.min(5000,Math.floor(score/100)+kills*5+wave*25);const today=new Date().toISOString().slice(0,10);return db.transaction(()=>{const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};const reset=u.daily_date!==today;db.prepare(`UPDATE users SET crystals=crystals+?,xp=xp+?,level=CAST((xp+?)/100 AS INTEGER)+1,total_kills=total_kills+?,total_score=total_score+?,daily_date=?,daily_kills=?,daily_waves=?,daily_score=? WHERE id=?`).run(crystals,xp,xp,kills,score,today,(reset?0:u.daily_kills)+kills,Math.max(reset?0:u.daily_waves,wave),(reset?0:u.daily_score)+score,userId);addNewYearRun(userId,kills,wave);let updated=db.prepare('SELECT * FROM users WHERE id=?').get(userId);const newlyUnlocked=[];for(const a of ACHIEVEMENTS){if(a.check(updated,{score,kills,wave})){const ins=db.prepare('INSERT OR IGNORE INTO user_achievements(user_id,achievement_id) VALUES(?,?)').run(userId,a.id);if(ins.changes){db.prepare('UPDATE users SET crystals=crystals+? WHERE id=?').run(a.reward,userId);newlyUnlocked.push({id:a.id,name:a.name,icon:a.icon,reward:a.reward});}}}return{earned:crystals+newlyUnlocked.reduce((n,a)=>n+a.reward,0),runCrystals:crystals,xp,newlyUnlocked,user:getUserById(userId)};})();}
 db.exec(`CREATE TABLE IF NOT EXISTS pass_case_inventory (user_id INTEGER NOT NULL, case_id TEXT NOT NULL, qty INTEGER NOT NULL DEFAULT 0 CHECK(qty>=0), PRIMARY KEY(user_id,case_id), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);`);
-const PASS_TIERS=[{id:'p1',xp:100,reward:'50 💎',crystals:50},{id:'p2',xp:250,reward:'100 💎',crystals:100},{id:'p3',xp:450,reward:'ОБЫЧНЫЙ NEON CASE',cases:1},{id:'p4',xp:700,reward:'150 💎',crystals:150},{id:'p5',xp:1000,reward:'Скин MAGENTA',skin:'magenta'},{id:'p6',xp:1300,reward:'ОБЫЧНЫЙ NEON CASE',cases:1},{id:'p7',xp:1650,reward:'200 💎',crystals:200},{id:'p8',xp:2000,reward:'Скин CRIMSON',skin:'crimson'},{id:'p9',xp:2500,reward:'2 ОБЫЧНЫХ NEON CASE',cases:2},{id:'p10',xp:3000,reward:'300 💎',crystals:300}];
+const PASS_TIERS=[
+ {id:'p1',xp:100,reward:'50 💎',crystals:50},
+ {id:'p2',xp:250,reward:'100 💎',crystals:100},
+ {id:'p3',xp:450,reward:'ОБЫЧНЫЙ NEON CASE',cases:1},
+ {id:'p4',xp:700,reward:'150 💎',crystals:150},
+ {id:'p5',xp:1000,reward:'Скин MAGENTA',skin:'magenta'},
+ {id:'p6',xp:1300,reward:'ОБЫЧНЫЙ NEON CASE',cases:1},
+ {id:'p7',xp:1650,reward:'200 💎',crystals:200},
+ {id:'p8',xp:2000,reward:'Скин CRIMSON',skin:'crimson'},
+ {id:'p9',xp:2500,reward:'2 ОБЫЧНЫХ NEON CASE',cases:2},
+ {id:'p10',xp:3000,reward:'300 💎',crystals:300},
+ {id:'p11',xp:3400,reward:'350 💎',crystals:350},
+ {id:'p12',xp:3800,reward:'ОБЫЧНЫЙ NEON CASE',cases:1},
+ {id:'p13',xp:4200,reward:'400 💎',crystals:400},
+ {id:'p14',xp:4600,reward:'2 ОБЫЧНЫХ NEON CASE',cases:2},
+ {id:'p15',xp:5000,reward:'500 💎',crystals:500},
+ {id:'p16',xp:5500,reward:'2 ОБЫЧНЫХ NEON CASE',cases:2},
+ {id:'p17',xp:6000,reward:'600 💎',crystals:600},
+ {id:'p18',xp:6500,reward:'2 ОБЫЧНЫХ NEON CASE',cases:2},
+ {id:'p19',xp:7000,reward:'700 💎',crystals:700},
+ {id:'p20',xp:7500,reward:'3 ОБЫЧНЫХ NEON CASE',cases:3}
+];
 function getPassCaseCount(userId){return db.prepare('SELECT COALESCE(SUM(qty),0) AS count FROM pass_case_inventory WHERE user_id=?').get(userId).count||0;}
 function openPassCase(userId){return db.transaction(()=>{
  const row=db.prepare("SELECT qty FROM pass_case_inventory WHERE user_id=? AND case_id='neon_case'").get(userId);
@@ -277,7 +298,7 @@ function openPassCase(userId){return db.transaction(()=>{
  db.prepare("INSERT INTO shop_purchases(user_id,item_id,price,kind) VALUES(?,?,0,'battlepass:neon_case')").run(userId,item.id);
  return {success:true,item,duplicate,refund,cases:getPassCaseCount(userId),gold:db.prepare('SELECT gold FROM users WHERE id=?').get(userId).gold};
 })();}
-function claimPass(userId,tierId){const tier=PASS_TIERS.find(t=>t.id===tierId);if(!tier)return{error:'Награда не найдена'};return db.transaction(()=>{const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};const claims=safeJson(u.pass_claims,[]);if(claims.includes(tierId))return{error:'Награда уже получена'};if((u.xp||0)<tier.xp)return{error:'Недостаточно опыта'};claims.push(tierId);let skins=safeJson(u.owned_skins,['cyan']);let crystals=u.crystals;if(tier.crystals)crystals+=tier.crystals;if(tier.skin&&!skins.includes(tier.skin))skins.push(tier.skin);db.prepare('UPDATE users SET crystals=?,owned_skins=?,pass_claims=? WHERE id=?').run(crystals,JSON.stringify(skins),JSON.stringify(claims),userId);if(tier.cases)db.prepare("INSERT INTO pass_case_inventory(user_id,case_id,qty) VALUES(?,'neon_case',?) ON CONFLICT(user_id,case_id) DO UPDATE SET qty=pass_case_inventory.qty+excluded.qty").run(userId,tier.cases);return{user:getUserById(userId),message:'Награда получена: '+tier.reward,cases:getPassCaseCount(userId)};})();}
+function claimPass(userId,tierId){const tier=PASS_TIERS.find(t=>t.id===tierId);if(!tier)return{error:'Награда не найдена'};if(String(tier.skin||'').toLowerCase()==='glitch'||/glitch/i.test(String(tier.reward||'')))return{error:'GLITCH доступен только через секретную пасхалку'};return db.transaction(()=>{const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};const claims=safeJson(u.pass_claims,[]);if(claims.includes(tierId))return{error:'Награда уже получена'};if((u.xp||0)<tier.xp)return{error:'Недостаточно опыта'};claims.push(tierId);let skins=safeJson(u.owned_skins,['cyan']);let crystals=u.crystals;if(tier.crystals)crystals+=tier.crystals;if(tier.skin&&!skins.includes(tier.skin))skins.push(tier.skin);db.prepare('UPDATE users SET crystals=?,owned_skins=?,pass_claims=? WHERE id=?').run(crystals,JSON.stringify(skins),JSON.stringify(claims),userId);if(tier.cases)db.prepare("INSERT INTO pass_case_inventory(user_id,case_id,qty) VALUES(?,'neon_case',?) ON CONFLICT(user_id,case_id) DO UPDATE SET qty=pass_case_inventory.qty+excluded.qty").run(userId,tier.cases);return{user:getUserById(userId),message:'Награда получена: '+tier.reward,cases:getPassCaseCount(userId)};})();}
 function unlockEasterEgg(userId){const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};if(u.easteregg_found)return{success:true,user:getUserById(userId),already:true};let skins=safeJson(u.owned_skins,['cyan']);if(!skins.includes('glitch'))skins.push('glitch');let weapons=safeJson(u.owned_weapons,['pistol']);if(!weapons.includes('ghostprotocol'))weapons.push('ghostprotocol');db.prepare('UPDATE users SET easteregg_found=1,owned_skins=?,owned_weapons=? WHERE id=?').run(JSON.stringify(skins),JSON.stringify(weapons),userId);return{success:true,user:getUserById(userId)};}
 function leaderboard(){return db.prepare('SELECT username,level,total_score,total_kills FROM users ORDER BY total_score DESC,total_kills DESC LIMIT 20').all();}
 
