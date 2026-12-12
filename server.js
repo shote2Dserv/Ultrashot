@@ -84,6 +84,15 @@ CREATE TABLE IF NOT EXISTS nuac_flags (
  reviewed INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_nuac_flags_user ON nuac_flags(user_id,reviewed);
+CREATE TABLE IF NOT EXISTS nuac_cases (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+ opened_by INTEGER NOT NULL, stage INTEGER NOT NULL DEFAULT 1,
+ status TEXT NOT NULL DEFAULT 'active', note TEXT NOT NULL DEFAULT '',
+ created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+ updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+ closed_by INTEGER, decision TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_nuac_cases_user_status ON nuac_cases(user_id,status);
 `);
 
 const STAFF_RANK = { player:0, helper:1, moderator:2, admin:3, creator:4 };
@@ -103,30 +112,10 @@ function banUser(userId, actorId, reason, durationSeconds, kind='manual'){
     .run(actorId||null,userId,'ban',JSON.stringify({reason,kind,expires_at:expires}));
   return db.prepare("SELECT * FROM nuac_bans WHERE id=?").get(info.lastInsertRowid);
 }
-function isCreatorAccount(userId){
-  // Read the role from the database, never from client-provided socket data.
-  return !!db.prepare("SELECT 1 FROM users WHERE id=? AND role='creator'").get(userId);
-}
 function nuacFlag(userId, code, details, severity=1){
-  const level=Math.max(1,Math.min(5,Number(severity)||1));
+  // NUAC 2.0: flags are evidence for staff review only. A flag count can NEVER issue a ban.
   db.prepare("INSERT INTO nuac_flags(user_id,code,details,severity) VALUES(?,?,?,?)")
-    .run(userId,String(code).slice(0,60),String(details||'').slice(0,300),level);
-  // Creator events remain visible in NUAC logs, but automatic sanctions cannot lock the project owner out.
-  if(isCreatorAccount(userId)) return {recorded:true,autoBanSkipped:true};
-  const recent=db.prepare("SELECT COUNT(*) AS n FROM nuac_flags WHERE user_id=? AND created_at>? AND severity>=4")
-    .get(userId,Math.floor(Date.now()/1000)-3600).n;
-  // Auto-ban requires repeated high-severity server-side protocol violations.
-  if(recent>=10 && !activeBan(userId)) banUser(userId,null,'NUAC: повторные критические нарушения протокола (временная блокировка)',7*86400,'nuac_auto');
-  return {recorded:true,autoBanSkipped:false};
-}
-// Recover only creator accounts blocked by NUAC automation; manual staff bans remain untouched.
-for(const creator of db.prepare("SELECT id FROM users WHERE role='creator'").all()){
-  const cleared=db.prepare("UPDATE nuac_bans SET active=0 WHERE user_id=? AND active=1 AND kind='nuac_auto'").run(creator.id);
-  if(cleared.changes){
-    db.prepare("INSERT INTO nuac_audit(actor_id,target_id,action,details) VALUES(NULL,?,'creator_auto_unban',?)")
-      .run(creator.id,JSON.stringify({reason:'Recovered creator account from automatic NUAC false-positive ban'}));
-    console.log('[NUAC] Cleared automatic false-positive ban for creator account id='+creator.id);
-  }
+    .run(userId,String(code).slice(0,60),String(details||'').slice(0,300),Math.max(1,Math.min(5,Number(severity)||1)));
 }
 
 
@@ -522,7 +511,8 @@ app.get('/api/staff/players',(req,res)=>{
     const ban=activeBan(u.id);
     const check=db.prepare("SELECT id,status,created_at FROM nuac_checks WHERE user_id=? AND status IN ('pending','active') ORDER BY id DESC LIMIT 1").get(u.id);
     const flags=db.prepare("SELECT COUNT(*) AS n,MAX(created_at) AS last FROM nuac_flags WHERE user_id=? AND reviewed=0").get(u.id);
-    return {...u,online:online.has(u.id),banned:!!ban,banExpires:ban?.expires_at||null,check:check||null,flags:flags.n,lastFlag:flags.last||null};
+    const nuacCase=db.prepare("SELECT id,stage,status,updated_at FROM nuac_cases WHERE user_id=? AND status='active' ORDER BY id DESC LIMIT 1").get(u.id);
+    return {...u,online:online.has(u.id),banned:!!ban,banExpires:ban?.expires_at||null,check:check||null,flags:flags.n,lastFlag:flags.last||null,nuacCase:nuacCase||null};
   });
   res.json({players:result});
 });
@@ -551,6 +541,47 @@ app.post('/api/staff/check/:id/resolve',(req,res)=>{
   for(const s of io.sockets.sockets.values()) if(s.user?.id===row.user_id) s.emit('nuac_check_resolved',{result});
   res.json({success:true});
 });
+// NUAC Deep Verification 2.0: staff-driven stages; no automatic punishment.
+const NUAC_STAGES = [
+ 'Сбор сигналов', 'Проверка контекста', 'Повторное наблюдение',
+ 'Сопоставление независимых доказательств', 'Ручная проверка стаффом', 'Решение'
+];
+app.post('/api/staff/nuac/advance',(req,res)=>{
+  const staff=staffAuth(req,res,'moderator'); if(!staff)return;
+  const target=db.prepare('SELECT id,username FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
+  if(!target)return res.status(404).json({error:'Игрок не найден'});
+  let c=db.prepare("SELECT * FROM nuac_cases WHERE user_id=? AND status='active' ORDER BY id DESC LIMIT 1").get(target.id);
+  if(!c){const r=db.prepare("INSERT INTO nuac_cases(user_id,opened_by,stage,status) VALUES(?,?,1,'active')").run(target.id,staff.id);c=db.prepare('SELECT * FROM nuac_cases WHERE id=?').get(r.lastInsertRowid);}
+  if(c.stage>=6)return res.status(409).json({error:'Проверка уже дошла до этапа решения'});
+  if(c.stage===3){
+    const sources=db.prepare("SELECT COUNT(DISTINCT code) AS n FROM nuac_flags WHERE user_id=? AND created_at>? AND severity>=2").get(target.id,Math.floor(Date.now()/1000)-86400).n;
+    if(sources<2)return res.status(409).json({error:'Недостаточно независимых источников. Оставьте игрока под наблюдением: повтор одного события не считается новым доказательством.',stage:c.stage,stageName:NUAC_STAGES[c.stage-1],independentSources:sources});
+  }
+  const next=c.stage+1;
+  db.prepare("UPDATE nuac_cases SET stage=?,updated_at=strftime('%s','now') WHERE id=?").run(next,c.id);
+  db.prepare("INSERT INTO nuac_audit(actor_id,target_id,action,details) VALUES(?,?,?,?)").run(staff.id,target.id,'nuac_stage',JSON.stringify({caseId:c.id,stage:next,name:NUAC_STAGES[next-1]}));
+  res.json({success:true,caseId:c.id,stage:next,stageName:NUAC_STAGES[next-1]});
+});
+app.get('/api/staff/nuac/case',(req,res)=>{
+  const staff=staffAuth(req,res,'moderator'); if(!staff)return;
+  const target=db.prepare('SELECT id,username FROM users WHERE username=? COLLATE NOCASE').get(String(req.query?.target||'').trim());
+  if(!target)return res.status(404).json({error:'Игрок не найден'});
+  const c=db.prepare("SELECT * FROM nuac_cases WHERE user_id=? ORDER BY id DESC LIMIT 1").get(target.id)||null;
+  const flags=db.prepare("SELECT id,code,details,severity,created_at,reviewed FROM nuac_flags WHERE user_id=? ORDER BY id DESC LIMIT 30").all(target.id);
+  const independentSources=db.prepare("SELECT COUNT(DISTINCT code) AS n FROM nuac_flags WHERE user_id=? AND created_at>? AND severity>=2").get(target.id,Math.floor(Date.now()/1000)-86400).n;
+  res.json({case:c,stageName:c?.stage?NUAC_STAGES[c.stage-1]:null,stages:NUAC_STAGES,independentSources,flags});
+});
+app.post('/api/staff/nuac/close',(req,res)=>{
+  const staff=staffAuth(req,res,'moderator'); if(!staff)return;
+  const id=Number(req.body?.caseId), decision=String(req.body?.decision||'insufficient_data').slice(0,80);
+  const c=db.prepare("SELECT * FROM nuac_cases WHERE id=? AND status='active'").get(id);
+  if(!c)return res.status(404).json({error:'Активная NUAC-проверка не найдена'});
+  // Closing a case never bans the player. A ban remains a separate explicit staff action.
+  db.prepare("UPDATE nuac_cases SET status='closed',decision=?,closed_by=?,updated_at=strftime('%s','now') WHERE id=?").run(decision,staff.id,id);
+  db.prepare("INSERT INTO nuac_audit(actor_id,target_id,action,details) VALUES(?,?,?,?)").run(staff.id,c.user_id,'nuac_case_close',JSON.stringify({caseId:id,decision}));
+  res.json({success:true,decision});
+});
+
 app.post('/api/staff/ban',(req,res)=>{
   const staff=staffAuth(req,res,'moderator'); if(!staff)return;
   const target=db.prepare('SELECT id,username FROM users WHERE username=? COLLATE NOCASE').get(String(req.body?.target||'').trim());
@@ -883,36 +914,16 @@ io.on('connection', (socket) => {
   socket.on('spectate_leave',({roomId})=>{const code=String(roomId||socket.spectatingRoom||'').trim().toUpperCase();if(code)socket.leave(code);socket.spectatingRoom=null;});
   
   let nuacShotTimes=[];
-  let nuacLastShotFlagAt=0;
-  socket.on('shoot', (payload={}) => {
+  socket.on('shoot', ({ roomId, bullet }={}) => {
     if(playerCheckLocked(socket.user.id))return;
-    const roomId=payload?.roomId;
-    const bullet=payload?.bullet;
-    const now=Date.now();
-    nuacShotTimes=nuacShotTimes.filter(t=>now-t<1000);
-    nuacShotTimes.push(now);
-
-    // Malformed or stale client events are rejected, but are not treated as critical cheats by themselves.
-    if(!bullet || typeof bullet!=='object' || Array.isArray(bullet) || typeof roomId!=='string' || roomId.length>80){
-      if(now-nuacLastShotFlagAt>10000){nuacFlag(socket.user.id,'shoot_invalid_payload','Некорректный формат события стрельбы',2);nuacLastShotFlagAt=now;}
-      return;
+    const now=Date.now(); nuacShotTimes=nuacShotTimes.filter(t=>now-t<1000); nuacShotTimes.push(now);
+    if(!bullet || typeof bullet!=='object' || !roomId || nuacShotTimes.length>35){
+      nuacFlag(socket.user.id,'shoot_rate_or_payload','Подозрительная частота/формат события стрельбы',4);
+      if(nuacShotTimes.length>35) return;
     }
-
-    if(nuacShotTimes.length>35){
-      if(now-nuacLastShotFlagAt>10000){
-        const severity=nuacShotTimes.length>60?4:2;
-        nuacFlag(socket.user.id,'shoot_rate_limit','Превышен серверный лимит событий стрельбы за секунду: '+nuacShotTimes.length,severity);
-        nuacLastShotFlagAt=now;
-      }
-      return;
-    }
-
     const room=rooms[roomId], live=liveMatches[roomId];
     const inRoom=!!room?.players?.some(p=>p.id===socket.id) || !!live?.players?.some(p=>p.id===socket.id);
-    if(!inRoom){
-      if(now-nuacLastShotFlagAt>10000){nuacFlag(socket.user.id,'shoot_outside_match','Отклонено событие стрельбы вне активного матча',2);nuacLastShotFlagAt=now;}
-      return;
-    }
+    if(!inRoom){nuacFlag(socket.user.id,'shoot_outside_match','Событие стрельбы вне матча',4);return;}
     socket.to(roomId).emit('opponent_shoot', bullet);
   });
 
