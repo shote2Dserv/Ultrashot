@@ -398,7 +398,7 @@ function openNewYearCase(userId){return db.transaction(()=>{
  else db.prepare('INSERT INTO newyear_items(user_id,item_id,name,rarity) VALUES(?,?,?,?)').run(userId,item.id,item.name,item.rarity);
  return{success:true,item,state:getNewYearState(userId)};
 })();}
-function addNewYearRun(userId,kills,wave){const date=nyToday();db.prepare(`INSERT INTO newyear_daily_stats(user_id,event_date,matches,kills,best_wave) VALUES(?,?,1,?,?) ON CONFLICT(user_id,event_date) DO UPDATE SET matches=matches+1,kills=kills+excluded.kills,best_wave=MAX(best_wave,excluded.best_wave)`).run(userId,date,kills,wave);}
+function addNewYearRun(userId,kills,wave){const date=nyToday();db.prepare(`INSERT INTO newyear_daily_stats(user_id,event_date,matches,kills,best_wave) VALUES(?,?,1,?,?) ON CONFLICT(user_id,event_date) DO UPDATE SET matches=newyear_daily_stats.matches+EXCLUDED.matches,kills=newyear_daily_stats.kills+EXCLUDED.kills,best_wave=GREATEST(newyear_daily_stats.best_wave,EXCLUDED.best_wave)`).run(userId,date,kills,wave);}
 
 
 const NY_SHOP_ITEMS=[
