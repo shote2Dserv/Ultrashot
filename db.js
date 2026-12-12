@@ -368,7 +368,7 @@ function claimNewYearDay(userId,day){return db.transaction(()=>{
  db.prepare('INSERT OR IGNORE INTO newyear_state(user_id,snowflakes) VALUES(?,0)').run(userId);
  if(r.type==='snow')db.prepare('UPDATE newyear_state SET snowflakes=snowflakes+? WHERE user_id=?').run(r.amount,userId);
  if(r.type==='crystals')db.prepare('UPDATE users SET crystals=crystals+? WHERE id=?').run(r.amount,userId);
- if(r.type==='case')db.prepare("INSERT INTO newyear_cases(user_id,case_id,qty) VALUES(?,'ny_case',?) ON CONFLICT(user_id,case_id) DO UPDATE SET qty=qty+excluded.qty").run(userId,r.amount);
+ if(r.type==='case')db.prepare("INSERT INTO newyear_cases(user_id,case_id,qty) VALUES(?,'ny_case',?) ON CONFLICT(user_id,case_id) DO UPDATE SET qty=newyear_cases.qty+EXCLUDED.qty").run(userId,r.amount);
  if(r.type==='item')db.prepare('INSERT INTO newyear_items(user_id,item_id,name,rarity) VALUES(?,?,?,?)').run(userId,r.id,r.name,r.rarity);
  return {success:true,reward:r,state:getNewYearState(userId)};
 })();}
@@ -415,7 +415,7 @@ function buyNewYearItem(userId,itemId){return db.transaction(()=>{
  if(!state||state.snowflakes<item.price)return{error:'Недостаточно снежинок'};
  if(item.type==='item'&&db.prepare('SELECT 1 FROM newyear_items WHERE user_id=? AND item_id=?').get(userId,item.itemId))return{error:'Этот предмет уже есть'};
  db.prepare('UPDATE newyear_state SET snowflakes=snowflakes-? WHERE user_id=?').run(item.price,userId);
- if(item.type==='case')db.prepare("INSERT INTO newyear_cases(user_id,case_id,qty) VALUES(?,'ny_case',?) ON CONFLICT(user_id,case_id) DO UPDATE SET qty=qty+excluded.qty").run(userId,item.amount);
+ if(item.type==='case')db.prepare("INSERT INTO newyear_cases(user_id,case_id,qty) VALUES(?,'ny_case',?) ON CONFLICT(user_id,case_id) DO UPDATE SET qty=newyear_cases.qty+EXCLUDED.qty").run(userId,item.amount);
  else db.prepare('INSERT INTO newyear_items(user_id,item_id,name,rarity) VALUES(?,?,?,?)').run(userId,item.itemId,item.name,item.rarity);
  return{success:true,item,state:getNewYearState(userId)};
 })();}
