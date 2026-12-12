@@ -14,7 +14,7 @@ app.set('trust proxy', TRUST_PROXY_HOPS);
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
-const { getNewYearState, buyNewYearItem, claimNewYearDay, claimNewYearTask, openNewYearCase, registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, saveProfile, setVerifiedByCreator, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, getAchievements, claimPass, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
+const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, saveProfile, setVerifiedByCreator, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, getAchievements, claimPass, getPassCaseCount, openPassCase, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
 
 // Secret must be configured in Render Environment. Never keep production secrets in source code.
 const JWT_SECRET = String(process.env.JWT_SECRET || '');
@@ -277,10 +277,7 @@ app.post('/api/save_run', (req, res) => {
   try { const result = recordRun(user.id, { score: req.body.score, kills: req.body.kills, wave: req.body.wave });
     if (result.error) return res.status(400).json(result);
     res.json({ success: true, earned: result.earned, runCrystals: result.runCrystals, xp: result.xp, newlyUnlocked: result.newlyUnlocked || [], user: result.user });
-  } catch (e) {
-    console.error('[save_run] Failed for user', user.id, e && e.stack ? e.stack : e);
-    res.status(500).json({ error: 'Ошибка сохранения результата на сервере. Проверь логи Render для [save_run].' });
-  }
+  } catch (e) { console.error('save_run', e); res.status(500).json({ error: 'Не удалось сохранить результат' }); }
 });
 
 app.post('/api/buy_upg', (req, res) => {
@@ -408,14 +405,6 @@ app.post('/api/gold/boss-reward',(req,res)=>{
   res.json(result);
 });
 
-
-
-// ===== NEW YEAR EVENT 2027 =====
-app.post('/api/newyear/buy',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=buyNewYearItem(user.id,String(req.body?.itemId||''));if(result.error)return res.status(400).json(result);res.json(result);});
-app.get('/api/newyear/state',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;res.json(getNewYearState(user.id));});
-app.post('/api/newyear/claim-day',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=claimNewYearDay(user.id,req.body?.day);if(result.error)return res.status(400).json(result);res.json(result);});
-app.post('/api/newyear/claim-task',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=claimNewYearTask(user.id,String(req.body?.taskId||''));if(result.error)return res.status(400).json(result);res.json(result);});
-app.post('/api/newyear/open-case',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=openNewYearCase(user.id);if(result.error)return res.status(400).json(result);res.json(result);});
 
 // ===== GOLD STORE: catalogue, inventory, purchases and crates =====
 app.get('/api/gold-shop',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;res.json(getGoldShop(user.id));});
@@ -712,12 +701,17 @@ app.get('/api/stats/leaderboard', sendLeaderboard);
 app.get('/api/leaderboard', sendLeaderboard);
 app.get('/api/battlepass', (req, res) => {
   const user = readAuthUser(req, res); if (!user) return;
-  res.json({ xp: user.xp, level: user.level, claims: user.pass_claims, tiers: PASS_TIERS, daily: { kills: user.daily_kills, waves: user.daily_waves, score: user.daily_score, date: user.daily_date } });
+  res.json({ xp: user.xp, level: user.level, claims: user.pass_claims, tiers: PASS_TIERS, cases: getPassCaseCount(user.id), daily: { kills: user.daily_kills, waves: user.daily_waves, score: user.daily_score, date: user.daily_date } });
 });
 app.post('/api/battlepass/claim', (req, res) => {
   const user = readAuthUser(req, res); if (!user) return;
   const result = claimPass(user.id, req.body?.tierId); if (result.error) return res.status(400).json(result);
   res.json({ success: true, user: result.user, message: result.message });
+});
+app.post('/api/battlepass/open-case', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  const result = openPassCase(user.id); if (result.error) return res.status(400).json(result);
+  res.json(result);
 });
 app.get('/api/skins', (req, res) => {
   const user = readAuthUser(req, res); if (!user) return;
