@@ -954,38 +954,109 @@ io.on('connection', (socket) => {
     io.to(roomId).emit('players_update', getPlayersList(roomId));
   });
 
-  socket.on('join_room', ({ roomId }) => { if(playerCheckLocked(socket.user.id))return socket.emit('error_msg','Доступ к матчам ограничен: активна проверка NUAC');
-    const room = rooms[roomId];
+  socket.on('join_room', ({ roomId } = {}) => {
+    if (playerCheckLocked(socket.user.id)) return socket.emit('error_msg', 'Доступ к матчам ограничен: активна проверка NUAC');
+    const code = String(roomId || '').trim().toUpperCase();
+    const room = rooms[code];
     if (!room) return socket.emit('error_msg', 'Комната не найдена');
-    if (room.players.length >= 6) return socket.emit('error_msg', 'Комната полна (макс 6)');
-    room.players.push({ id: socket.id, user: socket.user, mutedUntil: 0, team: room.players.filter(p=>p.team==='CYBER').length <= room.players.filter(p=>p.team==='NEON').length ? 'CYBER' : 'NEON' });
-    socket.join(roomId);
-    socket.roomId = roomId;
-    socket.emit('room_joined', { roomId, messages: room.messages.slice(-20) });
-    io.to(roomId).emit('players_update', getPlayersList(roomId));
+
+    // Идемпотентный вход: при reconnect восстанавливаем старую запись игрока,
+    // не создавая дубликат и сохраняя его команду.
+    let member = room.players.find(p => p.user && p.user.id === socket.user.id);
+    if (member) {
+      member.id = socket.id;
+      member.user = socket.user;
+    } else {
+      if (room.players.length >= 6) return socket.emit('error_msg', 'Комната полна (макс 6)');
+      const cyberCount = room.players.filter(p => p.team === 'CYBER').length;
+      const neonCount = room.players.filter(p => p.team === 'NEON').length;
+      member = { id: socket.id, user: socket.user, mutedUntil: 0, team: cyberCount <= neonCount ? 'CYBER' : 'NEON' };
+      room.players.push(member);
+    }
+
+    socket.join(code);
+    socket.roomId = code;
+    socket.emit('room_joined', { roomId: code, messages: (room.messages || []).slice(-20) });
+    io.to(code).emit('players_update', getPlayersList(code));
+    if (room.started) socket.emit('game_start', { roomId: code, rejoined: true });
   });
 
-  socket.on('start_game', ({ roomId }) => {
-    const room = rooms[roomId];
+  socket.on('start_game', ({ roomId } = {}) => {
+    const code = String(roomId || '').trim().toUpperCase();
+    const room = rooms[code];
     if (!room) return;
     const player = room.players.find(p => p.id === socket.id);
     if (player && (player.user.role === 'creator' || player.user.role === 'admin' || room.players[0].id === socket.id)) {
-      io.to(roomId).emit('game_start');
+      room.started = true;
+      io.to(code).emit('game_start', { roomId: code });
     } else {
       socket.emit('error_msg', 'Только создатель может начать игру');
     }
   });
 
-  socket.on('player_update', ({ roomId, data }) => {
-    if(playerCheckLocked(socket.user.id))return;
-    if(socket.nuacObserved){
-      const safe={x:Number(data?.x)||0,y:Number(data?.y)||0,health:Number(data?.health)||0,weapon:String(data?.weapon||'').slice(0,32),at:Date.now()};
-      for(const observer of io.sockets.sockets.values()) if(observer.user && staffAllowed(observer.user,'moderator') && observer.nuacObserving===socket.user.id) observer.emit('nuac_observation_update',{username:socket.user.username,state:safe});
+  socket.on('player_update', ({ roomId, data } = {}) => {
+    // Ограничиваем частоту до 20 пакетов/сек на сокет ещё до запросов к БД/NUAC.
+    const now = Date.now();
+    if (now - (socket._lastPlayerUpdateAt || 0) < 50) return;
+    socket._lastPlayerUpdateAt = now;
+    if (!data || !roomId) return;
+    const x = Number(data.x), y = Number(data.y), angle = Number(data.angle);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(angle)) return;
+
+    if (playerCheckLocked(socket.user.id)) return;
+    if (socket.nuacObserved) {
+      const safe = {
+        x, y,
+        health: Number.isFinite(Number(data.health)) ? Number(data.health) : 0,
+        weapon: String(data.weapon || '').slice(0, 32),
+        at: now
+      };
+      for (const observer of io.sockets.sockets.values()) {
+        if (observer.user && staffAllowed(observer.user, 'moderator') && observer.nuacObserving === socket.user.id) {
+          observer.emit('nuac_observation_update', { username: socket.user.username, state: safe });
+        }
+      }
     }
-    if(!data || !roomId) return;
-    const live=liveMatches[roomId];
-    if(live){const member=live.players.find(p=>p.id===socket.id);if(!member)return;const state={...data,id:socket.id,name:member.name,team:member.team,title:db.prepare("SELECT i.name FROM user_equipped e JOIN shop_items i ON i.id=e.item_id WHERE e.user_id=? AND e.category='title'").get(socket.user.id)?.name||'',verified:!!socket.user.verified,profile_avatar:socket.user.profile_avatar||'avatar_default',profile_banner:socket.user.profile_banner||'banner_default'};live.positions[socket.id]=state;socket.to(roomId).emit('opponent_update',state);return;}
-    const room=rooms[roomId];if(!room)return;const member=room.players.find(p=>p.id===socket.id);if(!member)return;socket.to(roomId).emit('opponent_update',{...data,id:socket.id,name:socket.user.username,team:member.team,title:db.prepare("SELECT i.name FROM user_equipped e JOIN shop_items i ON i.id=e.item_id WHERE e.user_id=? AND e.category='title'").get(socket.user.id)?.name||'',verified:!!socket.user.verified,profile_avatar:socket.user.profile_avatar||'avatar_default',profile_banner:socket.user.profile_banner||'banner_default'});
+
+    // Титул и профиль кешируются на сокете: не выполняем SQL-запрос на каждом кадре.
+    if (!socket._playerUpdateMeta || socket._playerUpdateMeta.userId !== socket.user.id) {
+      const title = db.prepare("SELECT i.name FROM user_equipped e JOIN shop_items i ON i.id=e.item_id WHERE e.user_id=? AND e.category='title'").get(socket.user.id)?.name || '';
+      socket._playerUpdateMeta = {
+        userId: socket.user.id,
+        title,
+        verified: !!socket.user.verified,
+        profile_avatar: socket.user.profile_avatar || 'avatar_default',
+        profile_banner: socket.user.profile_banner || 'banner_default'
+      };
+    }
+
+    const live = liveMatches[roomId];
+    if (live) {
+      const member = live.players.find(p => p.id === socket.id);
+      if (!member) return;
+      const state = {
+        x, y, angle,
+        health: Number.isFinite(Number(data.health)) ? Number(data.health) : 0,
+        weapon: String(data.weapon || '').slice(0, 32),
+        id: socket.id, name: member.name, team: member.team,
+        ...socket._playerUpdateMeta
+      };
+      live.positions[socket.id] = state;
+      socket.to(roomId).emit('opponent_update', state);
+      return;
+    }
+
+    const room = rooms[roomId];
+    if (!room) return;
+    const member = room.players.find(p => p.id === socket.id);
+    if (!member) return;
+    socket.to(roomId).emit('opponent_update', {
+      x, y, angle,
+      health: Number.isFinite(Number(data.health)) ? Number(data.health) : 0,
+      weapon: String(data.weapon || '').slice(0, 32),
+      id: socket.id, name: socket.user.username, team: member.team,
+      ...socket._playerUpdateMeta
+    });
   });
   socket.on('spectate_match',({roomId})=>{
     const code=String(roomId||'').trim().toUpperCase();const live=liveMatches[code];
