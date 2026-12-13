@@ -125,7 +125,19 @@ function useGoldPromo(userId,code){
     return {success:true,earned:promo.gold_amount,gold:user?.gold||0};
   })();
 }
-function awardBossGold(){return {error:'GOLD можно получить только через донат или официальные ивенты'};}
+function awardBossGold(userId, now=Math.floor(Date.now()/1000)){
+  return db.transaction(()=>{
+    db.prepare('INSERT OR IGNORE INTO gold_boss_rewards(user_id,last_reward_at) VALUES(?,0)').run(userId);
+    const row=db.prepare('SELECT last_reward_at FROM gold_boss_rewards WHERE user_id=?').get(userId);
+    const wait=600-(now-row.last_reward_at);
+    if(wait>0)return {error:'Награда за босса уже получена. Подожди '+Math.ceil(wait/60)+' мин.'};
+    const earned=1+Math.floor(Math.random()*5);
+    db.prepare('UPDATE gold_boss_rewards SET last_reward_at=? WHERE user_id=?').run(now,userId);
+    db.prepare('UPDATE users SET gold=gold+? WHERE id=?').run(earned,userId);
+    const user=db.prepare('SELECT gold FROM users WHERE id=?').get(userId);
+    return {success:true,earned,gold:user?.gold||0};
+  })();
+}
 
 
 
@@ -152,34 +164,12 @@ CREATE TABLE IF NOT EXISTS shop_purchases (
  price INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'purchase', created_at INTEGER DEFAULT (strftime('%s','now'))
 );
 `);
-const inventoryCols=db.prepare('PRAGMA table_info(user_inventory)').all().map(c=>c.name);
-if(!inventoryCols.includes('quantity'))db.exec('ALTER TABLE user_inventory ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1 CHECK(quantity>=1)');
 function addShopColumn(name,sql){const cols=db.prepare('PRAGMA table_info(shop_items)').all().map(c=>c.name);if(!cols.includes(name))db.exec(sql);}
 addShopColumn('currency', `ALTER TABLE shop_items ADD COLUMN currency TEXT NOT NULL DEFAULT 'GOLD'`);
 const DEFAULT_GOLD_ITEMS = [
  ['skin_neon_blade','NEON BLADE','weapon_skin',30,'common','Неоновый стиль оружия'],
  ['skin_frostbite','FROSTBITE','weapon_skin',90,'rare','Ледяной эффект для оружия'],
  ['skin_void','VOID CORE','weapon_skin',150,'epic','Космический стиль оружия'],
- ['skin_cyber_tiger','CYBER TIGER','weapon_skin',65,'common','Граффити-камуфляж с неоновыми полосами'],
- ['skin_neon_grid','NEON GRID','weapon_skin',70,'common','Геометрическая неоновая сетка'],
- ['skin_ember','EMBER CORE','weapon_skin',75,'common','Тёплый огненный узор'],
- ['skin_arctic_pulse','ARCTIC PULSE','weapon_skin',85,'common','Холодный голубой камуфляж'],
- ['skin_rustline','RUSTLINE','weapon_skin',90,'common','Тёмный индустриальный стиль'],
- ['skin_synthwave','SYNTHWAVE','weapon_skin',110,'rare','Ретро-волны в стиле synthwave'],
- ['skin_plasma','PLASMA FLOW','weapon_skin',120,'rare','Пульсирующий плазменный рисунок'],
- ['skin_ghost','GHOST PROTOCOL','weapon_skin',125,'rare','Серебристый призрачный камуфляж'],
- ['skin_solar_flare','SOLAR FLARE','weapon_skin',130,'rare','Солнечный перелив'],
- ['skin_deep_ocean','DEEP OCEAN','weapon_skin',135,'rare','Тёмно-синий океанический узор'],
- ['skin_venom','VENOM STRIKE','weapon_skin',145,'rare','Ядовито-зелёные акценты'],
- ['skin_prism','PRISMATIC','weapon_skin',180,'epic','Переливающийся призматический корпус'],
- ['skin_blackout','BLACKOUT','weapon_skin',190,'epic','Матовый чёрный с тонкими линиями'],
- ['skin_starfall','STARFALL','weapon_skin',200,'epic','Космическая пыль и звёздные вспышки'],
- ['skin_quantum','QUANTUM SHIFT','weapon_skin',210,'epic','Квантовый цифровой узор'],
- ['skin_dragon','DRAGON CIRCUIT','weapon_skin',220,'epic','Драконий орнамент из световых линий'],
- ['skin_eclipse','ECLIPSE','weapon_skin',240,'epic','Контраст света и тени'],
- ['skin_aurora','AURORA','weapon_skin',260,'epic','Северное сияние на корпусе'],
- ['skin_overclock','OVERCLOCK','weapon_skin',280,'epic','Энергетические контуры высокой мощности'],
- ['skin_ultra_legacy','ULTRA LEGACY','weapon_skin',320,'legendary','Коллекционный фирменный облик NEON ULTRA'],
  ['armor_arctic','ARCTIC GUARD','armor_skin',100,'rare','Зимний облик брони'],
  ['armor_overdrive','OVERDRIVE','armor_skin',250,'epic','Элитный неоновый облик брони'],
  ['profile_cyan','CYAN FRAME','profile',20,'common','Рамка профиля'],
@@ -210,11 +200,10 @@ const GOLD_CRATES = {
 };
 function getGoldShop(userId){
  const items=db.prepare('SELECT * FROM shop_items WHERE active=1 ORDER BY price,id').all();
- const inventory=db.prepare('SELECT item_id,quantity FROM user_inventory WHERE user_id=?').all(userId);
- const owned=inventory.map(x=>x.item_id);
+ const owned=db.prepare('SELECT item_id FROM user_inventory WHERE user_id=?').all(userId).map(x=>x.item_id);
  const equipped=db.prepare('SELECT category,item_id FROM user_equipped WHERE user_id=?').all(userId);
  const user=db.prepare('SELECT gold FROM users WHERE id=?').get(userId);
- return {gold:user?.gold||0,crystals:db.prepare('SELECT crystals FROM users WHERE id=?').get(userId)?.crystals||0,items,owned,inventory,equipped,crates:Object.entries(GOLD_CRATES).map(([id,c])=>({id,...c}))};
+ return {gold:user?.gold||0,crystals:db.prepare('SELECT crystals FROM users WHERE id=?').get(userId)?.crystals||0,items,owned,equipped,crates:Object.entries(GOLD_CRATES).map(([id,c])=>({id,...c}))};
 }
 function buyGoldShopItem(userId,itemId){return db.transaction(()=>{
  const item=db.prepare('SELECT * FROM shop_items WHERE id=? AND active=1').get(itemId);
@@ -239,21 +228,6 @@ function equipGoldShopItem(userId,itemId){return db.transaction(()=>{
  if(item.category==='banner')db.prepare('UPDATE users SET profile_banner=? WHERE id=?').run(itemId,userId);
  return {success:true,equipped:db.prepare('SELECT category,item_id FROM user_equipped WHERE user_id=?').all(userId),user:getUserById(userId)};
 })();}
-function sellInventoryDuplicate(userId,itemId){return db.transaction(()=>{
- const row=db.prepare('SELECT quantity FROM user_inventory WHERE user_id=? AND item_id=?').get(userId,itemId);
- if(!row||row.quantity<2)return {error:'Продать можно только дубликат. Один экземпляр останется в инвентаре'};
- const item=db.prepare('SELECT rarity FROM shop_items WHERE id=?').get(itemId);if(!item)return {error:'Предмет не найден'};
- const values={common:10,rare:25,epic:50,legendary:100};const payout=values[item.rarity]||10;
- db.prepare('UPDATE user_inventory SET quantity=quantity-1 WHERE user_id=? AND item_id=?').run(userId,itemId);
- db.prepare('UPDATE users SET crystals=crystals+? WHERE id=?').run(payout,userId);
- const left=db.prepare('SELECT quantity FROM user_inventory WHERE user_id=? AND item_id=?').get(userId,itemId);
- const crystals=db.prepare('SELECT crystals FROM users WHERE id=?').get(userId)?.crystals||0;
- return {success:true,itemId,sold:1,remaining:left?.quantity||1,crystals,payout};
-})();}
-function addCaseItemToInventory(userId,itemId){
- db.prepare('INSERT INTO user_inventory(user_id,item_id,quantity) VALUES(?,?,1) ON CONFLICT(user_id,item_id) DO UPDATE SET quantity=quantity+1').run(userId,itemId);
- return db.prepare('SELECT quantity FROM user_inventory WHERE user_id=? AND item_id=?').get(userId,itemId)?.quantity||1;
-}
 function openGoldCrate(userId,crateId){return db.transaction(()=>{
  const crate=GOLD_CRATES[crateId];if(!crate)return {error:'Контейнер не найден'};
  const user=db.prepare('SELECT gold FROM users WHERE id=?').get(userId);if(!user)return {error:'Пользователь не найден'};
@@ -264,9 +238,11 @@ function openGoldCrate(userId,crateId){return db.transaction(()=>{
  const item=weighted[Math.floor(Math.random()*weighted.length)]||pool[Math.floor(Math.random()*pool.length)];
  db.prepare('UPDATE users SET gold=gold-? WHERE id=?').run(crate.price,userId);
  const exists=db.prepare('SELECT 1 FROM user_inventory WHERE user_id=? AND item_id=?').get(userId,item.id);
- const duplicate=!!exists;const quantity=addCaseItemToInventory(userId,item.id);
+ let duplicate=false,refund=0;
+ if(exists){duplicate=true;refund=15;db.prepare('UPDATE users SET gold=gold+? WHERE id=?').run(refund,userId);}
+ else db.prepare('INSERT INTO user_inventory(user_id,item_id) VALUES(?,?)').run(userId,item.id);
  db.prepare('INSERT INTO shop_purchases(user_id,item_id,price,kind) VALUES(?,?,?,?)').run(userId,item.id,crate.price,'crate:'+crateId);
- return {success:true,item,duplicate,quantity,gold:db.prepare('SELECT gold FROM users WHERE id=?').get(userId).gold};
+ return {success:true,item,duplicate,refund,gold:db.prepare('SELECT gold FROM users WHERE id=?').get(userId).gold};
 })();}
 function adminAddShopItem(item){
  const id=String(item.id||'').trim().toLowerCase(),name=String(item.name||'').trim().slice(0,40),category=String(item.category||'').trim(),rarity=String(item.rarity||'common').trim(),description=String(item.description||'').trim().slice(0,120),price=Number(item.price);
@@ -316,9 +292,11 @@ function openPassCase(userId){return db.transaction(()=>{
  const item=weighted[Math.floor(Math.random()*weighted.length)]||pool[Math.floor(Math.random()*pool.length)];
  db.prepare("UPDATE pass_case_inventory SET qty=qty-1 WHERE user_id=? AND case_id='neon_case'").run(userId);
  const exists=db.prepare('SELECT 1 FROM user_inventory WHERE user_id=? AND item_id=?').get(userId,item.id);
- const duplicate=!!exists;const quantity=addCaseItemToInventory(userId,item.id);
+ let duplicate=false,refund=0;
+ if(exists){duplicate=true;refund=15;db.prepare('UPDATE users SET gold=gold+? WHERE id=?').run(refund,userId);}
+ else db.prepare('INSERT INTO user_inventory(user_id,item_id) VALUES(?,?)').run(userId,item.id);
  db.prepare("INSERT INTO shop_purchases(user_id,item_id,price,kind) VALUES(?,?,0,'battlepass:neon_case')").run(userId,item.id);
- return {success:true,item,duplicate,quantity,cases:getPassCaseCount(userId),gold:db.prepare('SELECT gold FROM users WHERE id=?').get(userId).gold};
+ return {success:true,item,duplicate,refund,cases:getPassCaseCount(userId),gold:db.prepare('SELECT gold FROM users WHERE id=?').get(userId).gold};
 })();}
 function claimPass(userId,tierId){const tier=PASS_TIERS.find(t=>t.id===tierId);if(!tier)return{error:'Награда не найдена'};if(String(tier.skin||'').toLowerCase()==='glitch'||/glitch/i.test(String(tier.reward||'')))return{error:'GLITCH доступен только через секретную пасхалку'};return db.transaction(()=>{const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};const claims=safeJson(u.pass_claims,[]);if(claims.includes(tierId))return{error:'Награда уже получена'};if((u.xp||0)<tier.xp)return{error:'Недостаточно опыта'};claims.push(tierId);let skins=safeJson(u.owned_skins,['cyan']);let crystals=u.crystals;if(tier.crystals)crystals+=tier.crystals;if(tier.skin&&!skins.includes(tier.skin))skins.push(tier.skin);db.prepare('UPDATE users SET crystals=?,owned_skins=?,pass_claims=? WHERE id=?').run(crystals,JSON.stringify(skins),JSON.stringify(claims),userId);if(tier.cases)db.prepare("INSERT INTO pass_case_inventory(user_id,case_id,qty) VALUES(?,'neon_case',?) ON CONFLICT(user_id,case_id) DO UPDATE SET qty=pass_case_inventory.qty+excluded.qty").run(userId,tier.cases);return{user:getUserById(userId),message:'Награда получена: '+tier.reward,cases:getPassCaseCount(userId)};})();}
 function unlockEasterEgg(userId){const u=db.prepare('SELECT * FROM users WHERE id=?').get(userId);if(!u)return{error:'Пользователь не найден'};if(u.easteregg_found)return{success:true,user:getUserById(userId),already:true};let skins=safeJson(u.owned_skins,['cyan']);if(!skins.includes('glitch'))skins.push('glitch');let weapons=safeJson(u.owned_weapons,['pistol']);if(!weapons.includes('ghostprotocol'))weapons.push('ghostprotocol');db.prepare('UPDATE users SET easteregg_found=1,owned_skins=?,owned_weapons=? WHERE id=?').run(JSON.stringify(skins),JSON.stringify(weapons),userId);return{success:true,user:getUserById(userId)};}
@@ -481,4 +459,4 @@ function buyNewYearItem(userId,itemId){return db.transaction(()=>{
  return{success:true,item,state:getNewYearState(userId)};
 })();}
 
-module.exports={buyNewYearItem, getNewYearState,claimNewYearDay,claimNewYearTask,openNewYearCase,addNewYearRun,ensureEsportsUser,db,getAchievements,registerUser,loginUser,getUserById,setUserRole,createPromo,usePromo,deletePromo,createGoldPromo,listGoldPromos,getGoldPromo,deleteGoldPromo,useGoldPromo,awardBossGold,purchaseWeapon,equipWeapon,buySkin,equipSkin,recordRun,claimPass,getPassCaseCount,openPassCase,unlockEasterEgg,leaderboard,PASS_TIERS,SKINS,getGoldShop,buyGoldShopItem,equipGoldShopItem,sellInventoryDuplicate,openGoldCrate,adminAddShopItem,adminRemoveShopItem,adminSetShopPrice,saveProfile,setVerifiedByCreator};
+module.exports={buyNewYearItem, getNewYearState,claimNewYearDay,claimNewYearTask,openNewYearCase,addNewYearRun,ensureEsportsUser,db,getAchievements,registerUser,loginUser,getUserById,setUserRole,createPromo,usePromo,deletePromo,createGoldPromo,listGoldPromos,getGoldPromo,deleteGoldPromo,useGoldPromo,awardBossGold,purchaseWeapon,equipWeapon,buySkin,equipSkin,recordRun,claimPass,getPassCaseCount,openPassCase,unlockEasterEgg,leaderboard,PASS_TIERS,SKINS,getGoldShop,buyGoldShopItem,equipGoldShopItem,openGoldCrate,adminAddShopItem,adminRemoveShopItem,adminSetShopPrice,saveProfile,setVerifiedByCreator};

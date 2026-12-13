@@ -14,7 +14,7 @@ app.set('trust proxy', TRUST_PROXY_HOPS);
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
-const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, sellInventoryDuplicate, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, saveProfile, setVerifiedByCreator, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, getAchievements, claimPass, getPassCaseCount, openPassCase, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, db } = require('./db');
+const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, saveProfile, setVerifiedByCreator, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, getAchievements, claimPass, getPassCaseCount, openPassCase, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, getNewYearState, claimNewYearDay, claimNewYearTask, openNewYearCase, buyNewYearItem, addNewYearRun, db } = require('./db');
 
 // Secret must be configured in Render Environment. Never keep production secrets in source code.
 const JWT_SECRET = String(process.env.JWT_SECRET || '');
@@ -276,8 +276,38 @@ app.post('/api/save_run', (req, res) => {
   const user = readAuthUser(req, res); if (!user) return;
   try { const result = recordRun(user.id, { score: req.body.score, kills: req.body.kills, wave: req.body.wave });
     if (result.error) return res.status(400).json(result);
+    // Новогодний прогресс учитывается отдельно и не меняет обычные награды забега.
+    try { addNewYearRun(user.id, req.body.kills, req.body.wave); }
+    catch (eventError) { console.error('[NEWYEAR] progress update failed:', eventError.message); }
     res.json({ success: true, earned: result.earned, runCrystals: result.runCrystals, xp: result.xp, newlyUnlocked: result.newlyUnlocked || [], user: result.user });
   } catch (e) { console.error('save_run', e); res.status(500).json({ error: 'Не удалось сохранить результат' }); }
+});
+
+// ===== NEW YEAR EVENT API =====
+app.get('/api/newyear/state', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  try { res.json(getNewYearState(user.id)); }
+  catch (e) { console.error('[NEWYEAR] state:', e); res.status(500).json({ error: 'Не удалось загрузить новогодний ивент' }); }
+});
+app.post('/api/newyear/claim-day', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  try { const result = claimNewYearDay(user.id, req.body?.day); if (result.error) return res.status(400).json(result); res.json(result); }
+  catch (e) { console.error('[NEWYEAR] claim-day:', e); res.status(500).json({ error: 'Не удалось получить подарок' }); }
+});
+app.post('/api/newyear/claim-task', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  try { const result = claimNewYearTask(user.id, req.body?.taskId); if (result.error) return res.status(400).json(result); res.json(result); }
+  catch (e) { console.error('[NEWYEAR] claim-task:', e); res.status(500).json({ error: 'Не удалось получить награду задания' }); }
+});
+app.post('/api/newyear/buy', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  try { const result = buyNewYearItem(user.id, req.body?.itemId); if (result.error) return res.status(400).json(result); res.json(result); }
+  catch (e) { console.error('[NEWYEAR] buy:', e); res.status(500).json({ error: 'Не удалось совершить покупку' }); }
+});
+app.post('/api/newyear/open-case', (req, res) => {
+  const user = readAuthUser(req, res); if (!user) return;
+  try { const result = openNewYearCase(user.id); if (result.error) return res.status(400).json(result); res.json(result); }
+  catch (e) { console.error('[NEWYEAR] open-case:', e); res.status(500).json({ error: 'Не удалось открыть новогодний кейс' }); }
 });
 
 app.post('/api/buy_upg', (req, res) => {
@@ -410,7 +440,6 @@ app.post('/api/gold/boss-reward',(req,res)=>{
 app.get('/api/gold-shop',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;res.json(getGoldShop(user.id));});
 app.post('/api/gold-shop/buy',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=buyGoldShopItem(user.id,String(req.body?.itemId||''));if(result.error)return res.status(400).json(result);res.json(result);});
 app.post('/api/gold-shop/equip',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=equipGoldShopItem(user.id,String(req.body?.itemId||''));if(result.error)return res.status(400).json(result);res.json(result);});
-app.post('/api/gold-shop/sell-duplicate',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=sellInventoryDuplicate(user.id,String(req.body?.itemId||''));if(result.error)return res.status(400).json(result);res.json(result);});
 app.post('/api/gold-shop/open-crate',(req,res)=>{const user=readAuthUser(req,res);if(!user)return;const result=openGoldCrate(user.id,String(req.body?.crateId||''));if(result.error)return res.status(400).json(result);res.json(result);});
 app.post('/api/admin/shop/add',(req,res)=>{const admin=readAuthUser(req,res);if(!admin)return;if(!['creator','admin'].includes(admin.role))return res.status(403).json({error:'Нет прав'});const result=adminAddShopItem(req.body||{});if(result.error)return res.status(400).json(result);res.json(result);});
 app.post('/api/admin/shop/remove',(req,res)=>{const admin=readAuthUser(req,res);if(!admin)return;if(!['creator','admin'].includes(admin.role))return res.status(403).json({error:'Нет прав'});const result=adminRemoveShopItem(req.body?.id);if(result.error)return res.status(404).json(result);res.json(result);});
