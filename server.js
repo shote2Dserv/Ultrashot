@@ -14,6 +14,7 @@ app.set('trust proxy', TRUST_PROXY_HOPS);
 const http = require('http').createServer(app);
 const io = require('socket.io')(http, { cors: { origin: '*' } });
 const jwt = require('jsonwebtoken');
+const { AccessToken } = require('livekit-server-sdk');
 const { registerUser, loginUser, getUserById, setUserRole, createPromo, usePromo, deletePromo, createGoldPromo, listGoldPromos, getGoldPromo, deleteGoldPromo, useGoldPromo, awardBossGold, getGoldShop, buyGoldShopItem, equipGoldShopItem, openGoldCrate, adminAddShopItem, adminRemoveShopItem, adminSetShopPrice, saveProfile, setVerifiedByCreator, purchaseWeapon, equipWeapon, buySkin, equipSkin, recordRun, getAchievements, claimPass, getPassCaseCount, openPassCase, unlockEasterEgg, leaderboard, PASS_TIERS, SKINS, getNewYearState, claimNewYearDay, claimNewYearTask, openNewYearCase, buyNewYearItem, addNewYearRun, db } = require('./db');
 
 // Secret must be configured in Render Environment. Never keep production secrets in source code.
@@ -494,6 +495,62 @@ function readAuthUser(req, res) {
   }
 }
 
+
+
+
+// ===== LIVEKIT VOICE CHAT =====
+// The LiveKit API secret is read only from Render environment variables.
+// Clients receive short-lived room-scoped tokens; they never receive the API secret.
+app.post('/api/voice/token', async (req, res) => {
+  const user = readAuthUser(req, res);
+  if (!user) return;
+
+  const apiKey = String(process.env.LIVEKIT_API_KEY || '').trim();
+  const apiSecret = String(process.env.LIVEKIT_API_SECRET || '').trim();
+  const livekitUrl = String(process.env.LIVEKIT_URL || '').trim();
+  if (!apiKey || !apiSecret || !livekitUrl) {
+    return res.status(503).json({ error: 'Голосовой чат ещё не настроен на сервере.' });
+  }
+
+  const roomCode = String(req.body?.roomId || '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{1,32}$/.test(roomCode)) {
+    return res.status(400).json({ error: 'Некорректный код комнаты.' });
+  }
+
+  // A user may obtain a voice token only for a game room they currently belong to.
+  const normalRoom = rooms[roomCode];
+  const normalMember = !!normalRoom?.players?.some(p => p.user?.id === user.id);
+  const match = liveMatches[roomCode];
+  const matchMember = !!match?.players?.some(p => p.userId === user.id);
+  if (!normalMember && !matchMember) {
+    return res.status(403).json({ error: 'Ты не участник этой игровой комнаты.' });
+  }
+
+  if (playerCheckLocked(user.id)) {
+    return res.status(403).json({ error: 'Голосовой чат недоступен во время проверки NUAC.' });
+  }
+
+  try {
+    const voiceRoom = 'neon-' + roomCode;
+    const token = new AccessToken(apiKey, apiSecret, {
+      identity: String(user.id),
+      name: String(user.username || 'Player').slice(0, 64),
+      ttl: '10m'
+    });
+    token.addGrant({
+      roomJoin: true,
+      room: voiceRoom,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: false
+    });
+    const jwtToken = await token.toJwt();
+    return res.json({ token: jwtToken, url: livekitUrl, room: voiceRoom });
+  } catch (error) {
+    console.error('[VOICE] token generation failed:', error?.message || 'unknown error');
+    return res.status(500).json({ error: 'Не удалось подготовить голосовое подключение.' });
+  }
+});
 
 
 // ===== БЕЗОПАСНОЕ СКАЧИВАНИЕ GAME.DB =====

@@ -1,6 +1,6 @@
 {
   "name": "neon-ultra-duel-ranked",
-  "version": "5.16.0-nuvd",
+  "version": "5.17.1-voice",
   "description": "NEON ULTRA backend with NUVD registration screening",
   "main": "server.js",
   "scripts": {
@@ -12,6 +12,7 @@
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
     "pg": "^8.13.1",
-    "socket.io": "^4.8.1"
+    "socket.io": "^4.8.1",
+    "livekit-server-sdk": "^2.15.6"
   }
 }
